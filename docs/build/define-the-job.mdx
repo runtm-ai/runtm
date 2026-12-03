@@ -18,6 +18,8 @@ A roster agent exists with a one-line description that states its job and system
 
 **What does the agent never do?** Money movement, status changes, customer-facing sends, account blocks. Write these as flat prohibitions in the system instructions now. Enforce them with guardrails in step 6, after the agent has proven in step 5 that it can do the job with read-only access. Instructions alone are advice; guardrails are enforcement; the order matters because a rule written before the first run is a guess.
 
+**Which steps are code, not judgment?** Sums, date math, lookups in a fixed table, and sequences that always run in the same order give one right answer, so they belong in a script the agent calls, not in the instructions. Leave the model the steps that need reading and writing. Rule of thumb and examples in [Code or prompt](/build/how-it-works/code-or-prompt).
+
 **Which coding agent runs it?** The coding agent (harness) is the program that executes the run inside the sandbox. Templates and sessions accept five: `claude-code`, `codex`, `opencode`, `cline` and `github-copilot`. Cursor, Devin and Gemini exist as interactive terminal harnesses for hands-on sessions and need your own provider key; they have no prompt API, so triggers cannot drive them.
 
 | Harness | Driven by triggers (prompt API) | Streaming, plan mode, todos | Attachments | Platform credits | Notes |

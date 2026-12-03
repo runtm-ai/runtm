@@ -94,12 +94,14 @@
         "build/overview",
         "build/define-the-job",
         "build/measure-success",
+        "build/skill-and-session-evals",
         "build/give-it-tools",
         {
           "group": "4. Define how it works",
           "pages": [
             "build/how-it-works/overview",
             "build/how-it-works/skills",
+            "build/how-it-works/code-or-prompt",
             "build/how-it-works/instructions",
             "build/how-it-works/triggers"
           ]

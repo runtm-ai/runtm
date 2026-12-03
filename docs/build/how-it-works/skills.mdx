@@ -26,6 +26,13 @@ A skill is the runbook. The harness reads the skill's description to decide when
 - Bad: leave `requires` empty and hope the org connections are there.
 - Good: `requires.integrations: [stripe, postgres, zendesk]` so the connections are materialized and any missing one is reported.
 
+**Which steps should be a script instead of a sentence?**
+
+- Bad: "Add up the charges, subtract the refunds and state the net amount."
+- Good: "Run `python scripts/timeline.py --customer <cus_id>` and quote its `net_amount`." Math, lookups and fixed sequences go in the skill's `scripts/` folder. See [Code or prompt](/build/how-it-works/code-or-prompt).
+
+**How will you know a change to it helped?** Give the skill its own eval suite and run it before publishing an edit. See [Skill evals and session evals](/build/skill-and-session-evals).
+
 ## What a skill is
 
 <Frame caption="Settings > Context > Skills. One live row per skill, attached to templates, repos or the whole org.">

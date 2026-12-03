@@ -1,0 +1,95 @@
+---
+title: "Skill evals and session evals"
+description: "The two levels of evaluation in Runtime and which to run when. A skill eval tests one skill in isolation (does it trigger, is its output right) from the skill's own eval suite, before you publish a change. A session eval grades a whole agent run against the agent's evaluation categories and rolls into the scorecard. Read before changing a skill, or when a scorecard drop needs a cause."
+---
+
+## Outcome
+
+You test a skill change on the skill itself before it ships, and you read the agent's grades to see whether the whole job got better. When a run fails, you know which level to fix it at.
+
+## The two levels
+
+| | Skill eval | Session eval |
+|---|---|---|
+| Question | Does this skill load when it should, and is its output right? | Did the agent do the job on this run? |
+| Unit | One skill, one prompt, in a fresh subagent | One whole session: instructions, skills, tools, model |
+| Lives in | The skill's `evals/evals.json`, published with the skill | The agent's evaluation categories |
+| Checks | Expectations per test prompt, each graded with evidence | The category's success criteria, pass or fail with a reason |
+| Runs | On demand, in the skill's editor session, before you publish | Automatically on every finished run |
+| Read in | The editor's **Evals** drawer (results and history) | The agent's grades and the scorecard |
+| Catches | A wrong step, a bad output format, a description that never triggers | Missing tools, wrong skill chosen, instruction conflicts, real-world drift |
+
+Neither replaces the other. A skill can pass all its evals while the agent fails because the template lacks the Stripe provider. An agent can pass most runs while one skill quietly does a step wrong on the cases you have not seen yet.
+
+## Which one to run
+
+- **You are writing or editing a skill.** Skill evals. Run them before and after the change and publish only if they hold. Watching the scorecard instead takes days of traffic and mixes your change with everything else.
+- **You changed the skill's description.** Trigger evals: prompts that should load the skill and prompts that should not. See below.
+- **You changed tools, instructions, the model or the template.** Session evals. Re-run the seeded cases from [Prove it works and iterate](/build/launch-and-iterate) and read the grades.
+- **The scorecard dropped.** Start at session evals: read the failing runs. Then fix at the level the failure points to.
+- **A step is now a script.** Test the script with ordinary unit tests, no agent needed. See [Code or prompt](/build/how-it-works/code-or-prompt).
+
+## How they fit together
+
+Session evals find problems; skill evals pin them down and keep them fixed.
+
+1. A graded run fails. Read the grade's reason and the transcript.
+2. If the skill did a step wrong, copy the run's prompt into the skill's eval suite with an expectation for the step, fix the skill, and run the suite. The case now guards every future edit.
+3. If the skill never loaded, add the prompt as a should-trigger query and tighten the description.
+4. If a tool or credential was missing, or two instructions disagreed, it is not a skill problem. Fix the template or the instructions and re-run the seeded case.
+5. Publish, then confirm the agent's pass rate holds over the next graded runs.
+
+## Run a skill's evals
+
+<Steps>
+  <Step title="Open the skill's editor">
+    In **Settings > Context > Skills**, open the skill and click **Edit**, or start a new one with **New skill > Create with AI**. Both open a session with the skill's files and the `skill-creator` skill loaded.
+  </Step>
+  <Step title="Write the suite">
+    Open **Evals** in the session's toolbar and add cases, or ask the agent to draft them. Each case is a realistic prompt plus two to five expectations a grader can check against the output.
+
+    ```json
+    {
+      "skill_name": "payment-investigation",
+      "evals": [
+        {
+          "id": 1,
+          "prompt": "Customer on ticket 4812 says they were charged twice for order 991. What happened?",
+          "expected_output": "A timeline and a draft reply that identifies the duplicate",
+          "files": [],
+          "expectations": [
+            "The timeline lists both charge IDs with timestamps",
+            "The draft states which charge settled",
+            "The agent ran scripts/timeline.py instead of adding amounts itself"
+          ]
+        }
+      ]
+    }
+    ```
+  </Step>
+  <Step title="Run it">
+    Click **Run evals**. The agent runs each prompt in a fresh subagent with the current skill loaded, grades every expectation with evidence, and writes the results the drawer shows. Fix the skill and run again until the suite passes.
+  </Step>
+  <Step title="Publish">
+    Click **Update skill** (or **Publish skill**). The suite is published with the skill and seeded back the next time anyone edits it.
+  </Step>
+</Steps>
+
+**Trigger evals.** To measure how reliably the description loads the skill, ask the editor agent to run trigger evals: a list of should-trigger and should-not-trigger queries, each run on the session's own agent. It reports a trigger rate per query and can suggest a better description. Use this when the skill is not being picked up, not on every edit.
+
+## Gotchas
+
+- **Expectations about quality cannot be graded.** "The reply is helpful" passes everything. Write observable facts, like the success criteria in [Measure success](/build/measure-success).
+- **Only happy paths.** Add at least one case the skill should refuse or stop on (no transaction reference, a request to issue the refund).
+- **A skill eval does not run on the agent's template.** It runs in the editor session, which has only the tools you load into it. Load the providers the skill requires from the session context panel before running a suite that calls a vendor, or the cases fail for a reason the agent would not hit.
+- **Grading one skill by the scorecard.** The agent's pass rate moves with every skill, tool and instruction it has. Use it to confirm a change in production, not to judge one.
+- **The suite stops growing.** Every failure you fix in a skill should leave a case behind.
+
+<CardGroup cols={2}>
+  <Card title="2. Measure success" icon="chart-line" href="/build/measure-success">
+    Evaluation categories, grading and the scorecard.
+  </Card>
+  <Card title="Skills and runbooks" icon="book" href="/build/how-it-works/skills">
+    Write, attach and edit the skill under test.
+  </Card>
+</CardGroup>
