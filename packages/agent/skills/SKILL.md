@@ -81,15 +81,16 @@ Create the template, attach skills and MCP servers, verify with `template get`, 
 
 ## Follow up later
 
-When something needs another look (a deploy to check in two hours, a reply to chase on Friday), set a follow-up instead of waiting or polling. Inside a session it needs nothing else: it runs once as the same roster agent, keeps the conversation's visibility, and posts its result to the same Slack channel or DM. From any other conversation the result is only in Runs; `posts_to` in the output says which.
+When something needs another look (a deploy to check in two hours, a reply to chase on Friday), set a follow-up instead of waiting or polling. Inside a session it needs nothing else: at that time this conversation is woken with the note as its next turn, and the reply goes where the conversation is, in its own thread.
 
 ```bash
 runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"   # RFC3339, or 30m / 2h / 3d from now
+runtm-api followup --at 1d --session <session_id> --note "Tell them the fix shipped"    # wake another conversation of yours
 runtm-api followup list                                                                    # the ones still to run
 runtm-api followup cancel <id>
 ```
 
-The run starts fresh: it gets the note and this session's id, nothing else. Write the note for someone who was not in this conversation. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`.
+If the session has ended by then, a new run starts instead. It gets the note and the session's id, nothing else, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise only in Runs (`posts_to` in the output says which). So write the note for someone who was not in this conversation. `--fresh` asks for the new run from the start (a person's key only: from inside an agent's own session a follow-up always wakes a conversation); `--session` reaches only conversations of the same roster agent. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`. If `followup` answers `403`, this agent is not Proactive and cannot set follow-ups: say so, do not retry. `409` means a limit was reached (10 pending, or 20 set in a day): cancel one you no longer need, or tell the person.
 
 ## Find your earlier runs
 
@@ -101,6 +102,10 @@ runtm-api session history <session_id>                                 # what on
 ```
 
 `--mine` is the roster agent of the current session; `-q <text>` and `--created-after <date>` narrow it. Outside a session use `--roster-agent <agent_id>`.
+
+## Proactive and memory
+
+`agents update <id> --proactive` gives a roster agent a daily check-in and a memory it is shown in every run; `--no-proactive` turns that off. `--memory-file <path>` sets the memory from a Markdown file of at most 8192 bytes, and `--clear-memory` empties it. All four need `integrations:write`, which the key injected into a session does not carry: they are for a person's key.
 
 ## Auth and org context
 

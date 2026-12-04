@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/runtm-ai/runtm/packages/agent/internal/client"
 	"github.com/spf13/cobra"
@@ -289,6 +290,7 @@ func emailIntegrationByID(rt *Runtime, c *client.Client, listPath, id string) er
 // silent mismatch would drop the edit on the floor.
 var rosterOnlyFlags = []string{
 	"description", "instructions", "avatar", "evaluator-criteria", "economics", "clear-template", "access-grant",
+	"proactive", "no-proactive", "memory-file", "clear-memory",
 }
 var integrationOnlyFlags = []string{
 	"github-repo", "rate-limit", "service-user", "model", "config", "enabled", "disabled",
@@ -364,7 +366,51 @@ func rosterBody(cmd *cobra.Command, name, description, instructions, avatarJSON,
 		}
 		body["access_grant"] = grant
 	}
+	if cmd.Flags().Changed("proactive") && cmd.Flags().Changed("no-proactive") {
+		return nil, fmt.Errorf("--proactive and --no-proactive are mutually exclusive")
+	}
+	if cmd.Flags().Changed("proactive") {
+		on, _ := cmd.Flags().GetBool("proactive")
+		body["proactive"] = on
+	}
+	if off, _ := cmd.Flags().GetBool("no-proactive"); off {
+		body["proactive"] = false
+	}
+	if cmd.Flags().Changed("memory-file") {
+		if cmd.Flags().Changed("clear-memory") {
+			return nil, fmt.Errorf("--memory-file and --clear-memory are mutually exclusive")
+		}
+		path, _ := cmd.Flags().GetString("memory-file")
+		memory, err := readAgentMemory(path)
+		if err != nil {
+			return nil, fmt.Errorf("--memory-file: %w", err)
+		}
+		body["memory"] = memory
+	}
+	if clearMemory, _ := cmd.Flags().GetBool("clear-memory"); clearMemory {
+		// An empty string clears it.
+		body["memory"] = ""
+	}
 	return body, nil
+}
+
+// maxAgentMemoryBytes is the API's cap on a roster agent's memory.
+const maxAgentMemoryBytes = 8192
+
+// readAgentMemory reads a roster agent's memory from a file. An oversized
+// file is refused rather than cut: which part to drop is the writer's call.
+func readAgentMemory(path string) (string, error) {
+	data, err := os.ReadFile(path) // #nosec G304 -- the named file is the flag's argument
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxAgentMemoryBytes {
+		return "", fmt.Errorf("%s is %d bytes; an agent's memory is limited to %d bytes", path, len(data), maxAgentMemoryBytes)
+	}
+	if !utf8.Valid(data) {
+		return "", fmt.Errorf("%s is not UTF-8 text", path)
+	}
+	return string(data), nil
 }
 
 func newAgentUpdate(rt *Runtime) *cobra.Command {
@@ -400,6 +446,8 @@ every linked trigger.
   runtm-api agents update <id> --evaluator-criteria '{"categories":[{"key":"resolution","description":"Resolve the ticket","success_criteria":"Opened a PR that fixes it"}]}'
   runtm-api agents update <id> --economics '{"budget":{"monthly_usd_cap":50}}'
   runtm-api agents update <id> --access-grant '{"scopes":["sessions:read"],"allowed_templates":["gtm-machine"]}'
+  runtm-api agents update <id> --proactive                  # a daily check-in and a memory; --no-proactive turns it off
+  runtm-api agents update <id> --memory-file ./MEMORY.md    # what it remembers between runs (at most 8192 bytes); --clear-memory empties it
 
 With --type, edits the trigger integration:
 
@@ -420,7 +468,7 @@ With --type, edits the trigger integration:
 					return err
 				}
 				if len(body) == 0 {
-					return fmt.Errorf("pass at least one field to update (--name, --description, --instructions, --avatar, --template/--clear-template, --agent, --evaluator-criteria, --economics, --access-grant)")
+					return fmt.Errorf("pass at least one field to update (--name, --description, --instructions, --avatar, --template/--clear-template, --agent, --evaluator-criteria, --economics, --access-grant, --proactive/--no-proactive, --memory-file/--clear-memory)")
 				}
 				c, _, err := requireOrgClient(rt, "agents")
 				if err != nil {
@@ -506,6 +554,10 @@ With --type, edits the trigger integration:
 	cmd.Flags().StringVar(&econJSON, "economics", "", `Roster: task values + budget as JSON, e.g. '{"tasks":{"triage":{"value_usd":10,"minutes":20}},"budget":{"monthly_usd_cap":50}}'`)
 	cmd.Flags().Bool("clear-template", false, "Roster: clear the default template (fans out to linked triggers)")
 	cmd.Flags().String("access-grant", "", accessGrantHelp)
+	cmd.Flags().Bool("proactive", false, "Roster: turn Proactive on: a daily check-in, a brief in every run, and a memory")
+	cmd.Flags().Bool("no-proactive", false, "Roster: turn Proactive off (its daily check-in is switched off)")
+	cmd.Flags().String("memory-file", "", "Roster: file holding the agent's memory, as Markdown (at most 8192 bytes)")
+	cmd.Flags().Bool("clear-memory", false, "Roster: empty the agent's memory")
 	cmd.Flags().StringVar(&agent, "agent", "", "Default coding agent to launch (claude-code, codex, ...)")
 	cmd.Flags().StringVar(&template, "template", "", "Default org template for launched sessions")
 	cmd.Flags().StringVar(&githubRepo, "github-repo", "", "Integrations: default GitHub repo (owner/repo)")

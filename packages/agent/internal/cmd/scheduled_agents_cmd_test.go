@@ -291,6 +291,27 @@ func TestVisibilityFlag(t *testing.T) {
 	}
 }
 
+func TestResumeSessionFlag(t *testing.T) {
+	// Update: only the field that was passed.
+	body := bodyFor(t, []string{"--resume-session", "ses-9"}, true)
+	if body["resume_session_id"] != "ses-9" || len(body) != 1 {
+		t.Errorf("body = %#v, want only resume_session_id ses-9", body)
+	}
+	// Create: sent when passed, absent otherwise.
+	create := []string{"--name", "n", "--cron", "0 * * * *", "--prompt", "p"}
+	body = bodyFor(t, append(create, "--resume-session", "ses-9"), false)
+	if body["resume_session_id"] != "ses-9" {
+		t.Errorf("create body = %#v, want resume_session_id ses-9", body)
+	}
+	body = bodyFor(t, create, false)
+	if _, ok := body["resume_session_id"]; ok {
+		t.Errorf("resume_session_id sent when the flag was not passed: %#v", body)
+	}
+	if err := bodyErr(t, []string{"--resume-session", ""}, true); err == nil {
+		t.Error("expected an error for an empty session id")
+	}
+}
+
 // scheduleRuntime serves the scheduled-agents API and records what the
 // command sent.
 func scheduleRuntime(t *testing.T) (rt *Runtime, calls *[]string, body *map[string]any) {

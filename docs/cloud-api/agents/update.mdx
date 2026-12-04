@@ -62,6 +62,14 @@ All fields optional; omitted fields are unchanged.
   What the agent itself may do: `{"scopes": ["sessions:read"], "allowed_templates": ["<template name or id>"]}`. Scopes only narrow the agent's ceiling, and a launch from a template outside `allowed_templates` is refused. An unknown key or scope is a 422; `{}` lifts every restriction.
 </ParamField>
 
+<ParamField body="proactive" type="boolean">
+  `true` gives the agent a daily check-in and a memory; `false` switches the check-in off. Claude Code and Codex agents only. CLI: `--proactive`, `--no-proactive`.
+</ParamField>
+
+<ParamField body="memory" type="string">
+  What a Proactive agent remembers between runs, as Markdown, at most 8 KB. An empty string clears it. CLI: `--memory-file`, `--clear-memory`.
+</ParamField>
+
 ## Response
 
 The updated [agent object](/cloud-api/agents/overview#the-agent-object).
@@ -94,6 +102,9 @@ runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 \
 
 # Clear the default template (explicit null, fans out to triggers)
 runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 --clear-template
+
+# Turn Proactive on, and set its memory from a file (refused over 8192 bytes)
+runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 --proactive --memory-file ./MEMORY.md
 ```
 </RequestExample>
 

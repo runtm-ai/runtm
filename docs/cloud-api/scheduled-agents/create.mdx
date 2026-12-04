@@ -56,6 +56,10 @@ The recommended order is to create with `"enabled": false`, prove the configurat
   Who sees the session each run launches: `private` (the owner) or `team` (every org member).
 </ParamField>
 
+<ParamField body="resume_session_id" type="string">
+  A session of the same roster agent (`agent_id`) to wake with the prompt instead of launching a new one. The reply goes in that conversation. When the session has ended, the run launches a new session as usual. CLI: `--resume-session`.
+</ParamField>
+
 <ParamField body="slack_integration_id" type="string">
   Slack integration posting each run's result. Must be set together with `slack_channel_id`.
 </ParamField>
