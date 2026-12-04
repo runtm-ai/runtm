@@ -20,6 +20,10 @@ type followupAPI struct {
 	emailIntegrations string
 	calls             []string       // "METHOD path", in order
 	created           map[string]any // body of the POST, once one is made
+	// createdResponse is what the POST answers; "" answers a bare row. The
+	// server decides the post target for an agent's own key, so its answer
+	// can differ from what was sent.
+	createdResponse string
 }
 
 func (api *followupAPI) runtime(t *testing.T) (*Runtime, *bytes.Buffer) {
@@ -52,6 +56,10 @@ func (api *followupAPI) runtime(t *testing.T) (*Runtime, *bytes.Buffer) {
 		case r.Method == http.MethodPost && path == scheduledAgentsPath:
 			_ = json.NewDecoder(r.Body).Decode(&api.created)
 			w.WriteHeader(http.StatusCreated)
+			if api.createdResponse != "" {
+				fmt.Fprint(w, api.createdResponse)
+				return
+			}
 			fmt.Fprint(w, `{"id":"fu-new","enabled":true}`)
 		case r.Method == http.MethodGet && strings.HasPrefix(path, scheduledAgentsPath+"/"):
 			for _, row := range api.schedules {
@@ -303,6 +311,45 @@ func TestFollowupEmailTarget(t *testing.T) {
 			}
 			if lookedUp := strings.Contains(fmt.Sprint(api.calls), "GET /v1/email/integrations"); lookedUp != tc.wantLookup {
 				t.Errorf("calls = %v, email integrations listed = %v, want %v", api.calls, lookedUp, tc.wantLookup)
+			}
+		})
+	}
+}
+
+// Inside a roster agent's session the key is the agent's own: it cannot list
+// email integrations, and the server takes the post target from the
+// conversation itself. posts_to has to say what the server saved, not what
+// the CLI could work out.
+func TestFollowupPostsToIsWhatTheServerSaved(t *testing.T) {
+	mailSession := `{"id":"ses-mail","agent_id":"ag-1","visibility":"team","source":"email",
+		"source_metadata":{"type":"email","metadata":{"inbox_id":"inbox-1","from":"ana@acme.com"}}}`
+	cases := []struct {
+		name     string
+		session  string
+		response string
+		want     string
+	}{
+		{"an email target the key could not look up", mailSession,
+			`{"id":"fu-new","email_integration_id":"em-1","email_to":"ana@acme.com"}`, "Email to ana@acme.com"},
+		{"a Slack target", slackDMSession,
+			`{"id":"fu-new","slack_integration_id":"int-1","slack_channel_id":"D0AAA"}`, "Slack channel D0AAA"},
+		// What was sent is not what counts: the server dropped the target.
+		{"no target saved", slackDMSession, `{"id":"fu-new","slack_channel_id":null}`, "Only in Runs"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixClock(t, "2026-07-01T12:00:00Z")
+			t.Setenv("RUNTM_SESSION_ID", "ses-x")
+			api := newFollowupAPI()
+			api.sessions["ses-x"] = tc.session
+			api.emailIntegrations = "" // an agent's own key: the list answers 403
+			api.createdResponse = tc.response
+			out, err := api.run(t, "--at", "2h", "--note", "Ask if the invoice went out")
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			if posts, _ := out["posts_to"].(string); !strings.HasPrefix(posts, tc.want) {
+				t.Errorf("posts_to = %q, want it to start with %q", posts, tc.want)
 			}
 		})
 	}

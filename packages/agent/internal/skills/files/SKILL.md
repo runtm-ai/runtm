@@ -90,7 +90,7 @@ runtm-api followup list                                                         
 runtm-api followup cancel <id>
 ```
 
-If the session has ended by then, a new run starts instead. It gets the note and the session's id, nothing else, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise only in Runs (`posts_to` in the output says which). So write the note for someone who was not in this conversation. `--fresh` asks for the new run from the start; `--session` reaches only conversations of the same roster agent. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`.
+If the session has ended by then, a new run starts instead. It gets the note and the session's id, nothing else, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise only in Runs (`posts_to` in the output says which). So write the note for someone who was not in this conversation. `--fresh` asks for the new run from the start (a person's key only: from inside an agent's own session a follow-up always wakes a conversation); `--session` reaches only conversations of the same roster agent. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`. If `followup` answers `403`, this agent is not Proactive and cannot set follow-ups: say so, do not retry. `409` means a limit was reached (10 pending, or 20 set in a day): cancel one you no longer need, or tell the person.
 
 ## Find your earlier runs
 

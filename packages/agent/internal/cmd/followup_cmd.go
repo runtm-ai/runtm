@@ -90,7 +90,11 @@ and 10 pending follow-ups per agent. --at is RFC3339 or a time from now (30m,
 2h, 3d); the run starts at the beginning of that minute, UTC.
 
 A follow-up is a one-time scheduled agent named "Follow-up: <note>"; 'list'
-and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
+and 'cancel' go by that name. A person's key needs sessions:write. Inside a
+roster agent's session the session's own key is enough while the agent is
+Proactive: it can set a follow-up that wakes one of the agent's
+conversations (not --fresh), and cancel one it set. The server then decides
+who the run is for and where it posts, from that conversation.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			note = strings.TrimSpace(note)
@@ -206,7 +210,7 @@ and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
 				rt.WriteJSON(resp)
 				return nil
 			}
-			created["posts_to"] = postsTo
+			created["posts_to"] = savedPostsTo(created, postsTo)
 			rt.WriteObject(created)
 			return nil
 		},
@@ -223,6 +227,29 @@ and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
 		newFollowupCancel(rt),
 	)
 	return cmd
+}
+
+// savedPostsTo says where the result goes, from the schedule the server
+// saved. For an agent's own key the server takes the target from the
+// conversation and ignores what was sent, so its answer is the one that
+// counts. unknown is what the CLI worked out, kept when the answer does not
+// carry target fields at all (an older server).
+func savedPostsTo(created map[string]any, unknown string) string {
+	channel, hasSlack := created["slack_channel_id"]
+	to, hasEmail := created["email_to"]
+	if !hasSlack && !hasEmail {
+		return unknown
+	}
+	if s, _ := channel.(string); s != "" {
+		return "Slack channel " + s
+	}
+	if s, _ := to.(string); s != "" {
+		return "Email to " + s
+	}
+	if strings.HasPrefix(unknown, "Only in Runs") {
+		return unknown
+	}
+	return "Only in Runs: the server saved no Slack or email target for this follow-up"
 }
 
 // slackTarget is the Slack integration and channel a session's conversation
