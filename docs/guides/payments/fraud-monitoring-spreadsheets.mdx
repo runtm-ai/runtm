@@ -301,11 +301,12 @@ Read [Define how it works](/build/how-it-works/overview) and [Code or prompt](/b
     TIERS = ["breach", "watch", "no-volume", "ok"]  # sort order, most severe first
 
 
-    def tier(m, t):
+    def tier(m, count_ratio, amount_ratio, t):
+        """Compare the exact ratios: rounding first would push 0.89686% up to a 0.90% breach."""
         if m["sales_count"] == 0:
             return "no-volume"
-        over = lambda level: (Decimal(m["count_ratio"]) >= Decimal(t[level]["count_ratio"])
-                              or Decimal(m["amount_ratio"]) >= Decimal(t[level]["amount_ratio"]))
+        over = lambda level: (count_ratio >= Decimal(t[level]["count_ratio"])
+                              or amount_ratio >= Decimal(t[level]["amount_ratio"]))
         floors = (m["fraud_count"] >= t["breach"]["min_fraud_count"]
                   and Decimal(m["fraud_amount"]) >= Decimal(t["breach"]["min_fraud_amount"]))
         return "breach" if floors and over("breach") else "watch" if over("watch") else "ok"
@@ -340,9 +341,12 @@ Read [Define how it works](/build/how-it-works/overview) and [Code or prompt](/b
             v = data["volume"].get(mid, {"sales_count": 0, "sales_amount": "0.00"})
             m.update(sales_count=v["sales_count"], fraud_amount=str(m["fraud_amount"]))
             sales = Decimal(v["sales_amount"])
-            m["count_ratio"] = str((Decimal(m["fraud_count"]) / v["sales_count"]).quantize(Decimal("0.0001"))) if v["sales_count"] else "0"
-            m["amount_ratio"] = str((Decimal(m["fraud_amount"]) / sales).quantize(Decimal("0.0001"))) if sales else "0"
-            m["tier"] = tier(m, t)
+            count_ratio = Decimal(m["fraud_count"]) / v["sales_count"] if v["sales_count"] else Decimal(0)
+            amount_ratio = Decimal(m["fraud_amount"]) / sales if sales else Decimal(0)
+            m["tier"] = tier(m, count_ratio, amount_ratio, t)
+            # rounded for the tracker only, after the tier is decided
+            m["count_ratio"] = str(count_ratio.quantize(Decimal("0.0001")))
+            m["amount_ratio"] = str(amount_ratio.quantize(Decimal("0.0001")))
             m["new"] = m["tier"] in ("breach", "watch") and previous.get(mid) != m["tier"]
             rows.append([day, mid, m["fraud_count"], m["fraud_amount"], m["sales_count"],
                          m["count_ratio"], m["amount_ratio"], m["tier"],
@@ -350,6 +354,7 @@ Read [Define how it works](/build/how-it-works/overview) and [Code or prompt](/b
         rows.sort(key=lambda r: (TIERS.index(r[7]), r[1]))
 
         out = Path(out_dir)
+        out.mkdir(parents=True, exist_ok=True)
         (out / "merchants.json").write_text(json.dumps(merchants, indent=2))
         (out / "rows.json").write_text(json.dumps(rows))
         by_tier = {k: sum(1 for r in rows if r[7] == k) for k in TIERS}
@@ -430,7 +435,7 @@ Read [Define how it works](/build/how-it-works/overview) and [Code or prompt](/b
     <Visibility for="agents">
 
     ```text
-    cli: runtm-api skills create --name fraud-monitoring --display-name "Fraud monitoring" --description "Score the day's fraud report against merchant sales volume and append the results to the tracker" --md ./SKILL.md
+    cli: runtm-api skills create --name fraud-monitoring --display-name "Fraud monitoring" --description "Score the day's fraud report against merchant sales volume and append the results to the tracker" --content "$(jq -n --rawfile md ./SKILL.md '{entry_md:"SKILL.md",files:[{path:"SKILL.md",mode:"text",inline:$md}],requires:{integrations:["microsoft-365"],tooling:{mise:{uv:"latest"}}}}')"
     cli: runtm-api skills upload-file <skill_id> --file ./scripts/parse_inputs.py --path scripts/parse_inputs.py --mode text
     cli: runtm-api skills upload-file <skill_id> --file ./scripts/score.py --path scripts/score.py --mode text
     cli: runtm-api skills upload-file <skill_id> --file ./scripts/validate.py --path scripts/validate.py --mode text
@@ -463,7 +468,7 @@ Read [Define how it works](/build/how-it-works/overview) and [Code or prompt](/b
     <Visibility for="agents">
 
     ```text
-    cli: runtm-api scheduled-agents create --name "Fraud monitoring" --cron "0 13 * * 1-5" --prompt "Run the fraud-monitoring skill for today's inputs. If an input is missing or a check fails, say which and write nothing." --template <template_id> --agent claude-code --disabled --slack-integration <slack_integration_id> --slack-channel <channel_id>
+    cli: runtm-api scheduled-agents create --name "Fraud monitoring" --cron "0 13 * * 1-5" --prompt "Run the fraud-monitoring skill for today's inputs. If an input is missing or a check fails, say which and write nothing." --template <template_id> --agent claude-code --agent-id <monitor_agent_id> --disabled --slack-integration <slack_integration_id> --slack-channel <channel_id>
     cli-verify: runtm-api scheduled-agents get <scheduled_agent_id> | jq '{enabled, cron, next_run_at, slack_channel_id}'
     ```
 
@@ -484,6 +489,7 @@ Read [Prove it works and iterate](/build/launch-and-iterate) and [Skill evals an
       evals.json
       files/
         breach-crossing/    fraud_reports.xlsx  sales_volume.xlsx  watchlist.txt  tracker.xlsx
+        just-below-breach/  ...a count ratio of 0.8969%, a hair under the 0.90% line
         bad-rows/           ...a non-numeric amount and a malformed watchlist line
         missing-volume/     fraud_reports.xlsx  watchlist.txt   (no sales_volume.xlsx)
       expected/
@@ -493,7 +499,7 @@ Read [Prove it works and iterate](/build/launch-and-iterate) and [Skill evals an
         same_json.py
     ```
 
-    Take the inputs from days an analyst already checked, or ask the agent to build them: "Make a day where one merchant crosses from watch to breach, one is on the watchlist, and one has no sales; save the expected rows." One case per rule: each tier boundary, the minimum-count floor, a bad row, a missing file, a merchant with no previous tier. `same_json.py` is the comparison script from [Fixtures and expected outcomes](/build/skill-and-session-evals#fixtures-and-expected-outcomes). A case in `evals.json`:
+    Take the inputs from days an analyst already checked, or ask the agent to build them: "Make a day where one merchant crosses from watch to breach, one is on the watchlist, and one has no sales; save the expected rows." One case per rule: each tier boundary and a value just under it (rounding before comparing would tip it over), the minimum-count floor, a bad row, a missing file, a merchant with no previous tier. `same_json.py` is the comparison script from [Fixtures and expected outcomes](/build/skill-and-session-evals#fixtures-and-expected-outcomes). A case in `evals.json`:
 
     ```json
     {
@@ -606,6 +612,7 @@ Read [Add guardrails and approvals](/build/guardrails-and-approvals). The proven
 
 - **The model doing arithmetic.** If a summary ever shows a ratio that isn't in `rows.json`, the agent computed it. Tighten the instruction to copy `summary.md` verbatim and grade `daily-run` on the numbers.
 - **Floats.** Ratios and money are `Decimal` and quantized; a float version of the same script gives different last digits on some inputs and breaks the exact comparison in step 5.
+- **Rounding before comparing.** Tiers compare the exact ratios and only the tracker gets the rounded ones. Rounding first turns 0.89686% into a 0.90% breach, and the totals still reconcile, so only a just-below-boundary fixture catches it.
 - **Unpinned dependencies.** Without the PEP 723 header, `openpyxl` floats to whatever is newest. Pin it, and bump the pin through a skill edit.
 - **A header renamed upstream.** `parse_inputs.py` exits naming the missing column instead of guessing. The run stops with nothing written, which is the point.
 - **Appending twice.** The append is one call with the whole `rows.json`. A retried run on the same day appends again; check the tracker for the date before appending if your schedule retries.

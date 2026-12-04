@@ -83,36 +83,36 @@ Then make the check an expectation. The grader runs it and reports its output, s
 A comparison script that names the first difference keeps a failure readable:
 
 ```python
-    """Exit 0 when two JSON files hold the same data, else print the first difference."""
+"""Exit 0 when two JSON files hold the same data, else print the first difference."""
 
-    import json
-    import sys
-
-
-    def first_diff(expected, actual, path="$"):
-        if type(expected) is not type(actual):
-            return f"{path}: expected {type(expected).__name__}, got {type(actual).__name__}"
-        if isinstance(expected, dict):
-            for key in sorted(set(expected) | set(actual)):
-                if key not in actual or key not in expected:
-                    return f"{path}.{key}: {'missing' if key not in actual else 'unexpected'}"
-                if d := first_diff(expected[key], actual[key], f"{path}.{key}"):
-                    return d
-        elif isinstance(expected, list):
-            if len(expected) != len(actual):
-                return f"{path}: expected {len(expected)} items, got {len(actual)}"
-            for i, (e, a) in enumerate(zip(expected, actual)):
-                if d := first_diff(e, a, f"{path}[{i}]"):
-                    return d
-        elif expected != actual:
-            return f"{path}: expected {expected!r}, got {actual!r}"
-        return None
+import json
+import sys
 
 
-    expected, actual = (json.load(open(p)) for p in sys.argv[1:3])
-    if diff := first_diff(expected, actual):
-        sys.exit(f"MISMATCH {diff}")
-    print("MATCH")
+def first_diff(expected, actual, path="$"):
+    if type(expected) is not type(actual):
+        return f"{path}: expected {type(expected).__name__}, got {type(actual).__name__}"
+    if isinstance(expected, dict):
+        for key in sorted(set(expected) | set(actual)):
+            if key not in actual or key not in expected:
+                return f"{path}.{key}: {'missing' if key not in actual else 'unexpected'}"
+            if d := first_diff(expected[key], actual[key], f"{path}.{key}"):
+                return d
+    elif isinstance(expected, list):
+        if len(expected) != len(actual):
+            return f"{path}: expected {len(expected)} items, got {len(actual)}"
+        for i, (e, a) in enumerate(zip(expected, actual)):
+            if d := first_diff(e, a, f"{path}[{i}]"):
+                return d
+    elif expected != actual:
+        return f"{path}: expected {expected!r}, got {actual!r}"
+    return None
+
+
+expected, actual = (json.load(open(p)) for p in sys.argv[1:3])
+if diff := first_diff(expected, actual):
+    sys.exit(f"MISMATCH {diff}")
+print("MATCH")
 ```
 
 Keep fixtures small and specific, like unit tests: five rows that exercise one rule beat five thousand that exercise everything. Write one case per behavior: a tier boundary, a bad row, a missing file, a duplicate. Publishing the skill publishes `evals/` with it, and the next person who edits the skill gets the suite back.
