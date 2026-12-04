@@ -79,27 +79,19 @@
       ]
     },
     {
-      "group": "Runtime MCP server",
-      "pages": [
-        "mcp/overview",
-        "mcp/authentication",
-        "mcp/tools",
-        "mcp/okta",
-        "mcp/troubleshooting"
-      ]
-    },
-    {
       "group": "Build an agent",
       "pages": [
         "build/overview",
         "build/define-the-job",
         "build/measure-success",
+        "build/skill-and-session-evals",
         "build/give-it-tools",
         {
           "group": "4. Define how it works",
           "pages": [
             "build/how-it-works/overview",
             "build/how-it-works/skills",
+            "build/how-it-works/code-or-prompt",
             "build/how-it-works/instructions",
             "build/how-it-works/triggers"
           ]
@@ -136,6 +128,16 @@
         "cloud-api/errors",
         "cloud-api/rate-limits",
         "cloud-api/conventions"
+      ]
+    },
+    {
+      "group": "Runtime MCP server",
+      "pages": [
+        "cloud-api/mcp/overview",
+        "cloud-api/mcp/authentication",
+        "cloud-api/mcp/tools",
+        "cloud-api/mcp/okta",
+        "cloud-api/mcp/troubleshooting"
       ]
     },
     {
@@ -555,6 +557,7 @@
       "pages": [
         "guides/payments/support-agent",
         "guides/payments/fraud-risk-agent",
+        "guides/payments/fraud-monitoring-spreadsheets",
         "guides/payments/underwriting-agent",
         "guides/payments/multi-agent-underwriting"
       ]
@@ -736,6 +739,26 @@
     {
       "source": "/concepts/agents",
       "destination": "/build/define-the-job"
+    },
+    {
+      "source": "/mcp/overview",
+      "destination": "/cloud-api/mcp/overview"
+    },
+    {
+      "source": "/mcp/authentication",
+      "destination": "/cloud-api/mcp/authentication"
+    },
+    {
+      "source": "/mcp/tools",
+      "destination": "/cloud-api/mcp/tools"
+    },
+    {
+      "source": "/mcp/okta",
+      "destination": "/cloud-api/mcp/okta"
+    },
+    {
+      "source": "/mcp/troubleshooting",
+      "destination": "/cloud-api/mcp/troubleshooting"
     }
   ]
 }
