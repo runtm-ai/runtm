@@ -101,7 +101,8 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api scheduled-agents list` | Cron-driven agents, with `next_run_at`. |
 | `runtm-api scheduled-agents run-now <id>` | Fire one run immediately (works on disabled agents). |
 | `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. |
-| `runtm-api followup --at <time> --note <text>` | Come back to the current conversation later. `followup list\|cancel` manage the pending ones. |
+| `runtm-api followup --at <time> --note <text>` | Come back to the current conversation later, or to another one with `--session <id>`. `followup list\|cancel` manage the pending ones. |
+| `runtm-api agents update <id> --proactive\|--memory-file <path>` | Turn a roster agent's daily check-in and memory on, and set that memory. |
 | `runtm-api groups usage <team_id>` | What an owning group owns. |
 | `runtm-api github installations\|repos\|add-repo` | GitHub App installations and repo access. |
 | `runtm-api deployments list\|get\|logs\|destroy` | The deployments sessions ship (alias: `deploy`). |
@@ -255,6 +256,7 @@ runtm-api session destroy "$SID"
 - `update` is a partial patch: only the flags you pass change. `--config '<json>'` merges into the trigger's config server-side, so a one-key patch never clobbers `triggers` or `channel_template_map`. `--model` is shorthand for `config.default_model`.
 - `--clear-template` sends an explicit null and clears the roster's default template, fanning out to every linked trigger. Omitting `--template` leaves it unchanged.
 - The rubric's version bumps on every edit, and every grade records the `criteria_version` that produced it.
+- `--proactive` turns on the agent's daily check-in and its memory; `--no-proactive` turns them off. `--memory-file <path>` sends the file as the agent's `memory` and refuses one over 8192 bytes; `--clear-memory` sends an empty string, which clears it. Roster only.
 - Email has no get-by-id route; `agents get <id> --type email` is resolved from the list.
 - Deleting a roster row while a trigger still references it is not durable: the trigger's lazy sync recreates the row. Delete or reassign triggers first.
 
@@ -282,6 +284,7 @@ Aliases: `scheduled-agents` also answers to `schedules` and `cron`; `run-now` al
 - "It was supposed to run and nothing happened", in order: `get <id>` and check `enabled` and `next_run_at`; compare `last_run_at` with the expected time (unchanged means the tick never fired, updated means the failure is inside the run); `run-now` to reproduce, a `502` carries the reason; `session history <last_session_id>`.
 - `--run-at <time>` in place of `--cron` makes a schedule that runs once and then turns itself off. The time is RFC3339 (`2026-07-04T16:30:00Z`) or a time from now (`30m`, `2h`, `3d`). The CLI sends `run_once`, `run_at` in UTC, and the cron pinned to that minute; a time inside a minute is rounded up to the next one. `--cron` with `--run-at` is an error. `update <id> --run-at` moves it.
 - `--visibility team` makes each run visible to every org member. The default is `private`: only the schedule's owner sees the runs.
+- `--resume-session <session_id>` sends `resume_session_id`: each run wakes that conversation with the prompt instead of starting a new session, and a new session starts once it has ended. The session has to belong to the roster agent the schedule runs as.
 
 ## Follow-ups
 
@@ -289,13 +292,16 @@ Aliases: `scheduled-agents` also answers to `schedules` and `cron`; `run-now` al
 
 ```bash
 runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"
+runtm-api followup --at 1d --session <session_id> --note "Tell them the fix shipped"
 runtm-api followup list
 runtm-api followup cancel <id>
 ```
 
-- Inside a session (`RUNTM_SESSION_ID` is set) it reads the session once and copies the roster agent it runs as, its visibility (a follow-up set in a private DM stays private), and where to post. A Slack conversation gets the same integration and channel, which covers channels and DMs. Any other conversation gets no post target: the result is only in Runs, and `posts_to` in the output says so.
-- Outside a session pass `--agent-id`, and `--slack-integration` with `--slack-channel` to post the result. The same flags override what a session provides.
-- The run starts fresh. Its prompt is the note, the id of the session that set it, and one line telling it to read that session for context.
+- Inside a session (`RUNTM_SESSION_ID` is set) it reads the session once and copies the roster agent it runs as, its visibility (a follow-up set in a private DM stays private), and where to post. It sends that session as `resume_session_id`, so the server wakes the conversation with the note and the reply goes in its own thread.
+- When the session has ended by then, the server starts a new run instead, and the post target decides where its result goes. A Slack conversation gets the same integration and channel, which covers channels and DMs. An email conversation gets an email from the same inbox to its sender: the CLI finds the email integration by the conversation's inbox, which needs `integrations:read`. Any other conversation has no post target: the result is only in Runs. `posts_to` in the output says which, and why when there is none.
+- `--fresh` sends no `resume_session_id`: a new run from the start. The prompt is the same either way: the note, the id of the session, and one line telling the run to read that session if it needs context.
+- `--session <id>` wakes another conversation: the agent, the visibility and the post target come from that session. From inside a session it is refused unless both sessions run as the same roster agent.
+- Outside a session pass `--session`, or `--agent-id` (with `--slack-integration` and `--slack-channel` to post the result). Inside one, the same flags override what the session provides; an `--agent-id` other than the session's needs `--fresh`.
 - Limits, enforced by the CLI: 2 minutes to 30 days ahead, a note of up to 500 characters, 10 pending follow-ups per agent. They keep an agent from flooding itself and are not a security boundary: the same key can call the schedules API.
 - `followup list` returns `{"followups": [...], "count": n}`: the pending ones of the current session's agent (`--agent-id` picks another, `--all` adds the ones that ran). `followup cancel <id>` deletes one, and refuses a schedule that is not a follow-up.
 - It needs `sessions:write`. A session whose key was minted for the roster agent itself usually lacks that scope, and `followup` then returns `403`.

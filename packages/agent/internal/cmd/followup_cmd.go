@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,10 +31,11 @@ const (
 // itself, later, to come back to a conversation.
 //
 // A follow-up is an ordinary one-time scheduled agent (POST
-// /api/v1/scheduled-agents with run_once). Nothing on the server marks it as
-// a follow-up: `list` and `cancel` recognise one by run_once plus its name,
-// which always starts with "Follow-up: ". Renaming one in the dashboard takes
-// it out of `followup list`.
+// /api/v1/scheduled-agents with run_once), with resume_session_id naming the
+// conversation to wake. Nothing on the server marks it as a follow-up: `list`
+// and `cancel` recognise one by run_once plus its name, which always starts
+// with "Follow-up: ". Renaming one in the dashboard takes it out of
+// `followup list`.
 //
 // The limits (how far ahead, note length, how many pending) keep an agent
 // from flooding itself. They are not a security boundary: the same key can
@@ -44,6 +47,8 @@ func NewFollowupCommand(rt *Runtime) *cobra.Command {
 		agentID          string
 		slackIntegration string
 		slackChannel     string
+		forSession       string
+		fresh            bool
 	)
 	cmd := &cobra.Command{
 		Use:     "followup --at <time> --note <text>",
@@ -56,19 +61,29 @@ the invoice was paid").
 
   runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"
   runtm-api followup --at 2026-07-04T16:30:00Z --note "Ask whether the invoice went out"
+  runtm-api followup --at 30m --session <session_id> --note "Tell them the fix shipped"
   runtm-api followup list
   runtm-api followup cancel <id>
 
 Inside a session (RUNTM_SESSION_ID is set) nothing else is needed. The
-follow-up runs as the session's roster agent, keeps the session's visibility
-(one set in a private DM stays private), and posts its result where the
-conversation is: a Slack conversation gets the same channel or DM, anything
-else is "Only in Runs". The output's posts_to says which. The run starts
-fresh: its prompt is the note, plus the id of this session to read for
-context.
+follow-up wakes this conversation: the note arrives as its next turn and the
+reply goes where the conversation is, in its own thread. It runs as the
+session's roster agent and keeps the session's visibility (one set in a
+private DM stays private).
 
-Outside a session pass --agent-id, and --slack-integration with
---slack-channel to post the result.
+When the session has ended by then, the server starts a new run instead and
+posts its result as a new message: a Slack conversation gets the same channel
+or DM, an email conversation gets an email to its sender, anything else is
+"Only in Runs". The output's posts_to says which. That run's prompt is the
+note, plus the id of the session to read for context. --fresh asks for the new
+run from the start.
+
+--session wakes another conversation instead of this one, and takes the
+agent, the visibility and the post target from that session. From inside a
+session it has to be a conversation of the same roster agent.
+
+Outside a session pass --session, or --agent-id (with --slack-integration and
+--slack-channel to post the result).
 
 Limits: between 2 minutes and 30 days ahead, a note of up to 500 characters,
 and 10 pending follow-ups per agent. --at is RFC3339 or a time from now (30m,
@@ -97,33 +112,51 @@ and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
 			if ahead := when.Sub(now); ahead < followupMinAhead || ahead > followupMaxAhead {
 				return fmt.Errorf("--at must be between 2 minutes and 30 days from now")
 			}
+			// The conversation the follow-up is for: --session, else the one
+			// this runs in.
 			sessionID := currentSessionID()
-			if sessionID == "" && agentID == "" {
-				return fmt.Errorf("--agent-id is required outside a session: the roster agent the follow-up runs as")
+			if forSession == "" {
+				forSession = sessionID
+			}
+			if forSession == "" && agentID == "" {
+				return fmt.Errorf("outside a session pass --agent-id, the roster agent the follow-up runs as, or --session, the conversation to wake")
 			}
 
 			c, _, err := requireOrgClient(rt, "follow-ups")
 			if err != nil {
 				return err
 			}
-			// Inside a session, one read says who to run as, who may see the
+			// One read of that session says who to run as, who may see the
 			// run, and where the conversation is. Flags win over it.
+			var conversation *sessionContext
 			var visibility string
-			if sessionID != "" {
-				session, err := readSessionContext(c, sessionID)
-				if err != nil {
+			if forSession != "" {
+				if conversation, err = readSessionContext(c, forSession); err != nil {
 					return err
 				}
-				visibility = session.Visibility
+				// --session reaches into another conversation: only one of
+				// the agent this session runs as.
+				if sessionID != "" && sessionID != forSession {
+					current, err := readSessionContext(c, sessionID)
+					if err != nil {
+						return err
+					}
+					if current.AgentID != conversation.AgentID {
+						return fmt.Errorf("session %s runs as a different agent than this session; a follow-up can only wake a conversation of the same roster agent", forSession)
+					}
+				}
+				visibility = conversation.Visibility
 				if agentID == "" {
-					agentID = session.AgentID
+					agentID = conversation.AgentID
+				} else if !fresh && agentID != conversation.AgentID {
+					return fmt.Errorf("--agent-id %s is not the agent of session %s, so it cannot wake that conversation; add --fresh for a new run as that agent", agentID, forSession)
 				}
 				if slackIntegration == "" {
-					slackIntegration, slackChannel = slackTarget(session)
+					slackIntegration, slackChannel = slackTarget(conversation)
 				}
 			}
 			if agentID == "" {
-				return fmt.Errorf("session %s does not run as a roster agent; pass --agent-id for the agent the follow-up runs as", sessionID)
+				return fmt.Errorf("session %s does not run as a roster agent; pass --agent-id for the agent the follow-up runs as", forSession)
 			}
 
 			pending, err := listFollowups(c, agentID, false)
@@ -136,16 +169,32 @@ and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
 
 			body := oneTimeFields(when)
 			body["name"] = followupName(note)
-			body["prompt"] = followupPrompt(note, sessionID)
+			body["prompt"] = followupPrompt(note, forSession, sessionID)
 			body["agent_id"] = agentID
 			if visibility != "" {
 				body["visibility"] = visibility
 			}
-			postsTo := "Only in Runs: there is no Slack conversation to post to, so the result is not sent anywhere"
-			if slackIntegration != "" {
+			// Wake the conversation instead of starting a new run. The server
+			// falls back to a new run when the session has ended, so the post
+			// target below is sent either way.
+			if forSession != "" && !fresh {
+				body["resume_session_id"] = forSession
+			}
+			postsTo := "Only in Runs: there is no Slack or email conversation to post to, so the result is not sent anywhere"
+			switch {
+			case slackIntegration != "":
 				body["slack_integration_id"] = slackIntegration
 				body["slack_channel_id"] = slackChannel
 				postsTo = "Slack channel " + slackChannel
+			case conversation != nil && conversation.SourceMetadata.Type == "email":
+				integration, to, err := emailTarget(c, conversation)
+				if err != nil {
+					postsTo = "Only in Runs: " + err.Error()
+					break
+				}
+				body["email_integration_id"] = integration
+				body["email_to"] = to
+				postsTo = "Email to " + to
 			}
 			resp, err := c.PostJSON(scheduledAgentsPath, body)
 			if err != nil {
@@ -164,9 +213,11 @@ and 'cancel' go by that name. Needs an org-scoped key with sessions:write.`,
 	}
 	cmd.Flags().StringVar(&at, "at", "", "When to follow up: RFC3339 ('2026-07-04T16:30:00Z') or from now ('30m', '2h', '3d'); 2 minutes to 30 days ahead")
 	cmd.Flags().StringVar(&note, "note", "", "What to check or say when the time comes (up to 500 characters)")
-	cmd.Flags().StringVar(&agentID, "agent-id", "", "Roster agent the follow-up runs as (default: the current session's; required outside a session)")
-	cmd.Flags().StringVar(&slackIntegration, "slack-integration", "", "Slack integration id to post the result as (default: the current conversation's; requires --slack-channel)")
-	cmd.Flags().StringVar(&slackChannel, "slack-channel", "", "Slack channel id to post the result to (default: the current conversation's; requires --slack-integration)")
+	cmd.Flags().StringVar(&forSession, "session", "", "Conversation to wake, as a session id (default: the current session); from inside a session, one of the same roster agent")
+	cmd.Flags().BoolVar(&fresh, "fresh", false, "Start a new run instead of waking the conversation")
+	cmd.Flags().StringVar(&agentID, "agent-id", "", "Roster agent the follow-up runs as (default: the conversation's; required outside a session without --session)")
+	cmd.Flags().StringVar(&slackIntegration, "slack-integration", "", "Slack integration id to post the result as (default: the conversation's; requires --slack-channel)")
+	cmd.Flags().StringVar(&slackChannel, "slack-channel", "", "Slack channel id to post the result to (default: the conversation's; requires --slack-integration)")
 	cmd.AddCommand(
 		newFollowupList(rt),
 		newFollowupCancel(rt),
@@ -199,13 +250,56 @@ func followupName(note string) string {
 	return followupNamePrefix + line
 }
 
-// followupPrompt is what the run is given: the note, and the session that set
-// it so the run can read what the conversation was.
-func followupPrompt(note, sessionID string) string {
-	if sessionID == "" {
-		return note
+// emailTarget is the email integration and the recipient for a session that
+// started from an email conversation. The email trigger stamps the inbox
+// ("inbox_id") and the sender ("from": "Name <addr>" or a bare address) on
+// the session's source metadata, but not the id of the email integration,
+// which a schedule's email target needs: that is looked up by inbox. The
+// org's masking rules run over that metadata, and a masked sender is not an
+// address. The error says why there is no target.
+func emailTarget(c *client.Client, session *sessionContext) (integration, to string, err error) {
+	inbox, _ := session.SourceMetadata.Metadata["inbox_id"].(string)
+	from, _ := session.SourceMetadata.Metadata["from"].(string)
+	sender, err := mail.ParseAddress(from)
+	if inbox == "" || err != nil || strings.Contains(sender.Address, " ") {
+		return "", "", errors.New("the sender's address of this email conversation is not readable from the session")
 	}
-	return fmt.Sprintf("%s\n\nThis is a follow-up set from session %s. If you need context, read that session first: runtm-api session history %s", note, sessionID, sessionID)
+	raw, err := c.Get("/v1/email/integrations", nil)
+	if err != nil {
+		return "", "", fmt.Errorf("the email integration of this conversation could not be looked up (%v)", err)
+	}
+	var page struct {
+		Integrations []struct {
+			ID      string `json:"id"`
+			InboxID string `json:"inbox_id"`
+		} `json:"integrations"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return "", "", errors.New("the email integrations list could not be read")
+	}
+	for _, row := range page.Integrations {
+		if row.InboxID == inbox && row.ID != "" {
+			return row.ID, sender.Address, nil
+		}
+	}
+	return "", "", errors.New("no email integration has the inbox of this conversation")
+}
+
+// followupPrompt is what a new run is given: the note, and the session the
+// follow-up is for, so the run can read what the conversation was. setBy is
+// the session the follow-up was set from, named when it is another one.
+func followupPrompt(note, forSession, setBy string) string {
+	switch {
+	case forSession == "":
+		return note
+	case forSession == setBy:
+		return fmt.Sprintf("%s\n\nThis is a follow-up set from session %s. If you need context, read that session first: runtm-api session history %s", note, forSession, forSession)
+	}
+	from := ""
+	if setBy != "" {
+		from = ", set from session " + setBy
+	}
+	return fmt.Sprintf("%s\n\nThis is a follow-up for session %s%s. If you need context, read session %s first: runtm-api session history %s", note, forSession, from, forSession, forSession)
 }
 
 // followupInfo is the part of a scheduled agent that says whether it is a

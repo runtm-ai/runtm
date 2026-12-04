@@ -10,13 +10,16 @@ import (
 	"unicode/utf8"
 )
 
-// followupAPI fakes the two resources a follow-up touches: sessions (read)
-// and scheduled agents (list, get, create, delete).
+// followupAPI fakes the resources a follow-up touches: sessions (read),
+// scheduled agents (list, get, create, delete) and email integrations (list).
 type followupAPI struct {
 	sessions  map[string]string // session id -> GET /sessions/{id} body
 	schedules []map[string]any  // rows of GET /v1/scheduled-agents
-	calls     []string          // "METHOD path", in order
-	created   map[string]any    // body of the POST, once one is made
+	// emailIntegrations is the GET /v1/email/integrations body; "" answers
+	// 403, as for a key without integrations:read.
+	emailIntegrations string
+	calls             []string       // "METHOD path", in order
+	created           map[string]any // body of the POST, once one is made
 }
 
 func (api *followupAPI) runtime(t *testing.T) (*Runtime, *bytes.Buffer) {
@@ -37,6 +40,13 @@ func (api *followupAPI) runtime(t *testing.T) (*Runtime, *bytes.Buffer) {
 				return
 			}
 			fmt.Fprint(w, body)
+		case r.Method == http.MethodGet && path == "/v1/email/integrations":
+			if api.emailIntegrations == "" {
+				w.WriteHeader(http.StatusForbidden)
+				fmt.Fprint(w, `{"detail":"Missing required scope: integrations:read"}`)
+				return
+			}
+			fmt.Fprint(w, api.emailIntegrations)
 		case r.Method == http.MethodGet && path == scheduledAgentsPath:
 			_ = json.NewEncoder(w).Encode(map[string]any{"agents": api.schedules})
 		case r.Method == http.MethodPost && path == scheduledAgentsPath:
@@ -85,8 +95,16 @@ func (api *followupAPI) posted() bool {
 
 // The session bodies mirror GET /api/sessions/{id}: source_metadata is the
 // trigger that launched the session, and its metadata is what that surface
-// stamped (for Slack: channel, thread_ts, integration_id, ...).
+// stamped (for Slack: channel, thread_ts, integration_id, ...; for email:
+// inbox_id, inbox_email, thread_id, message_id, from, subject).
 const (
+	// Another agent's conversation.
+	otherAgentSession = `{"id":"ses-other","agent_id":"ag-2","visibility":"team","source":"slack",
+		"source_metadata":{"type":"slack","metadata":{"channel":"C0ZZZ","integration_id":"int-9"}}}`
+	// The org's email integrations, as GET /api/v1/email/integrations lists them.
+	emailIntegrationsList = `{"available":true,"integrations":[
+		{"id":"em-0","name":"Sales","inbox_email":"sales@agents.runtm.com","inbox_id":"inbox-0","enabled":true},
+		{"id":"em-1","name":"Donna","inbox_email":"donna@agents.runtm.com","inbox_id":"inbox-1","enabled":true}]}`
 	slackDMSession = `{"id":"ses-dm","agent_id":"ag-1","visibility":"private","source":"slack",
 		"source_metadata":{"type":"slack","external_id":"D0AAA:1719.1","context_label":"Slack thread",
 		"metadata":{"channel":"D0AAA","thread_ts":"1719.1","team_id":"T1","integration_id":"int-1","channel_type":"im"}}}`
@@ -103,14 +121,18 @@ const (
 )
 
 func newFollowupAPI() *followupAPI {
-	return &followupAPI{sessions: map[string]string{
-		"ses-dm":    slackDMSession,
-		"ses-chan":  slackChannelSession,
-		"ses-web":   webSession,
-		"ses-mail":  emailSession,
-		"ses-old":   oldSlackSession,
-		"ses-plain": plainSession,
-	}}
+	return &followupAPI{
+		sessions: map[string]string{
+			"ses-dm":    slackDMSession,
+			"ses-chan":  slackChannelSession,
+			"ses-web":   webSession,
+			"ses-mail":  emailSession,
+			"ses-old":   oldSlackSession,
+			"ses-plain": plainSession,
+			"ses-other": otherAgentSession,
+		},
+		emailIntegrations: emailIntegrationsList,
+	}
 }
 
 // followupRow is one scheduled agent as the list returns it.
@@ -160,9 +182,12 @@ func TestFollowupInASlackConversation(t *testing.T) {
 		"visibility":           "private",
 		"slack_integration_id": "int-1",
 		"slack_channel_id":     "D0AAA",
-		"run_once":             true,
-		"run_at":               "2026-07-01T14:00:00Z",
-		"cron":                 "0 14 1 7 *",
+		// It wakes this conversation; the Slack target is for when the
+		// session has ended and the server falls back to a fresh run.
+		"resume_session_id": "ses-dm",
+		"run_once":          true,
+		"run_at":            "2026-07-01T14:00:00Z",
+		"cron":              "0 14 1 7 *",
 	}
 	if fmt.Sprint(api.created) != fmt.Sprint(want) {
 		t.Errorf("body = %v\nwant   %v", api.created, want)
@@ -175,18 +200,31 @@ func TestFollowupInASlackConversation(t *testing.T) {
 	}
 }
 
+// postTarget is the post-target fields of a created follow-up, as
+// "key=value" pairs, so a test can compare the whole target at once.
+func postTarget(body map[string]any) string {
+	var got []string
+	for _, key := range []string{"slack_integration_id", "slack_channel_id", "email_integration_id", "email_to"} {
+		if v, ok := body[key]; ok {
+			got = append(got, fmt.Sprintf("%s=%v", key, v))
+		}
+	}
+	return strings.Join(got, " ")
+}
+
 func TestFollowupPostTargetFollowsTheConversation(t *testing.T) {
 	cases := []struct {
 		name           string
 		session        string
 		wantVisibility string
-		wantChannel    string // "" = no Slack target
+		wantTarget     string // "" = none: Only in Runs
+		wantPostsTo    string
 	}{
-		{"Slack channel", "ses-chan", "team", "C0BBB"},
-		{"Slack DM", "ses-dm", "private", "D0AAA"},
-		{"dashboard session", "ses-web", "team", ""},
-		{"email conversation", "ses-mail", "team", ""},
-		{"Slack session without an integration id", "ses-old", "team", ""},
+		{"Slack channel", "ses-chan", "team", "slack_integration_id=int-1 slack_channel_id=C0BBB", "C0BBB"},
+		{"Slack DM", "ses-dm", "private", "slack_integration_id=int-1 slack_channel_id=D0AAA", "D0AAA"},
+		{"email conversation", "ses-mail", "team", "email_integration_id=em-1 email_to=ana@acme.com", "ana@acme.com"},
+		{"dashboard session", "ses-web", "team", "", "Only in Runs"},
+		{"Slack session without an integration id", "ses-old", "team", "", "Only in Runs"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -200,27 +238,223 @@ func TestFollowupPostTargetFollowsTheConversation(t *testing.T) {
 			if api.created["visibility"] != tc.wantVisibility {
 				t.Errorf("visibility = %v, want %s", api.created["visibility"], tc.wantVisibility)
 			}
-			posts, _ := out["posts_to"].(string)
-			if tc.wantChannel == "" {
-				for _, key := range []string{"slack_integration_id", "slack_channel_id", "email_integration_id", "email_to"} {
-					if _, ok := api.created[key]; ok {
-						t.Errorf("%s sent for a conversation with no post target: %v", key, api.created)
-					}
-				}
-				// The output has to say the result is not posted anywhere.
-				if !strings.Contains(posts, "Only in Runs") {
-					t.Errorf("posts_to = %q, want it to say Only in Runs", posts)
-				}
-				return
+			if got := postTarget(api.created); got != tc.wantTarget {
+				t.Errorf("post target = %q, want %q", got, tc.wantTarget)
 			}
-			if api.created["slack_integration_id"] != "int-1" || api.created["slack_channel_id"] != tc.wantChannel {
-				t.Errorf("slack target = %v, want int-1 / %s", api.created, tc.wantChannel)
-			}
-			if !strings.Contains(posts, tc.wantChannel) {
-				t.Errorf("posts_to = %q, want it to name %s", posts, tc.wantChannel)
+			// The output says where the result goes, or that it goes nowhere.
+			if posts, _ := out["posts_to"].(string); !strings.Contains(posts, tc.wantPostsTo) {
+				t.Errorf("posts_to = %q, want it to mention %q", posts, tc.wantPostsTo)
 			}
 		})
 	}
+}
+
+// An email conversation's session names its inbox and its sender, not the
+// email integration the schedule needs: that is looked up by inbox.
+func TestFollowupEmailTarget(t *testing.T) {
+	mailSession := func(inbox, from string) string {
+		meta, _ := json.Marshal(map[string]any{"inbox_id": inbox, "inbox_email": "donna@agents.runtm.com", "thread_id": "thr-1", "from": from})
+		return `{"id":"ses-mail","agent_id":"ag-1","visibility":"team","source":"email","source_metadata":{"type":"email","external_id":"thr-1","metadata":` + string(meta) + `}}`
+	}
+	cases := []struct {
+		name         string
+		session      string
+		integrations string // "" = the list answers 403
+		argv         []string
+		wantTarget   string
+		wantLookup   bool // whether email integrations are listed
+	}{
+		{"sender with a display name", mailSession("inbox-1", "Ana Ruiz <ana@acme.com>"), emailIntegrationsList, nil,
+			"email_integration_id=em-1 email_to=ana@acme.com", true},
+		{"bare sender address", mailSession("inbox-1", "ana@acme.com"), emailIntegrationsList, nil,
+			"email_integration_id=em-1 email_to=ana@acme.com", true},
+		// The org's masking rules run over this metadata: a masked sender
+		// is not an address, so there is nobody to send to.
+		{"masked sender", mailSession("inbox-1", "Ana Ruiz <[email]>"), emailIntegrationsList, nil, "", false},
+		{"partly masked sender", mailSession("inbox-1", "ana@[customer-domain]"), emailIntegrationsList, nil, "", false},
+		{"no sender", mailSession("inbox-1", ""), emailIntegrationsList, nil, "", false},
+		{"no integration has that inbox", mailSession("inbox-gone", "ana@acme.com"), emailIntegrationsList, nil, "", true},
+		{"the key cannot list integrations", mailSession("inbox-1", "ana@acme.com"), "", nil, "", true},
+		{"a Slack target from flags wins", mailSession("inbox-1", "ana@acme.com"), emailIntegrationsList,
+			[]string{"--slack-integration", "int-2", "--slack-channel", "C0CCC"},
+			"slack_integration_id=int-2 slack_channel_id=C0CCC", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixClock(t, "2026-07-01T12:00:00Z")
+			t.Setenv("RUNTM_SESSION_ID", "ses-mail")
+			api := newFollowupAPI()
+			api.sessions["ses-mail"] = tc.session
+			api.emailIntegrations = tc.integrations
+			out, err := api.run(t, append([]string{"--at", "2h", "--note", "Ask if the invoice went out"}, tc.argv...)...)
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			// Whatever happens to the target, the follow-up is still set.
+			if !api.posted() {
+				t.Fatal("expected the follow-up to be created")
+			}
+			if got := postTarget(api.created); got != tc.wantTarget {
+				t.Errorf("post target = %q, want %q", got, tc.wantTarget)
+			}
+			posts, _ := out["posts_to"].(string)
+			if tc.wantTarget == "" && !strings.Contains(posts, "Only in Runs") {
+				t.Errorf("posts_to = %q, want it to say Only in Runs", posts)
+			}
+			if lookedUp := strings.Contains(fmt.Sprint(api.calls), "GET /v1/email/integrations"); lookedUp != tc.wantLookup {
+				t.Errorf("calls = %v, email integrations listed = %v, want %v", api.calls, lookedUp, tc.wantLookup)
+			}
+		})
+	}
+}
+
+func TestFollowupWakesItsConversationUnlessFresh(t *testing.T) {
+	cases := []struct {
+		name       string
+		sessionEnv string
+		argv       []string
+		wantResume any // nil = resume_session_id is not sent
+	}{
+		{"by default", "ses-dm", nil, "ses-dm"},
+		{"--fresh starts a new run", "ses-dm", []string{"--fresh"}, nil},
+		{"outside a session there is nothing to wake", "", []string{"--agent-id", "ag-1"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixClock(t, "2026-07-01T12:00:00Z")
+			t.Setenv("RUNTM_SESSION_ID", tc.sessionEnv)
+			api := newFollowupAPI()
+			if _, err := api.run(t, append([]string{"--at", "2h", "--note", "n"}, tc.argv...)...); err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			got, sent := api.created["resume_session_id"]
+			if sent != (tc.wantResume != nil) || got != tc.wantResume {
+				t.Errorf("resume_session_id = %v (sent: %v), want %v", got, sent, tc.wantResume)
+			}
+		})
+	}
+	// --fresh changes nothing else: the Slack target still comes from the session.
+	t.Run("--fresh keeps the post target", func(t *testing.T) {
+		fixClock(t, "2026-07-01T12:00:00Z")
+		t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+		api := newFollowupAPI()
+		if _, err := api.run(t, "--at", "2h", "--note", "n", "--fresh"); err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		if got := postTarget(api.created); got != "slack_integration_id=int-1 slack_channel_id=D0AAA" {
+			t.Errorf("post target = %q, want the session's Slack DM", got)
+		}
+	})
+}
+
+func TestFollowupSessionWakesAnotherConversation(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+
+	t.Run("of the same agent: that session's agent, visibility and target", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+		api := newFollowupAPI()
+		if _, err := api.run(t, "--at", "2h", "--note", "Tell them the fix shipped", "--session", "ses-chan"); err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		// Both sessions are read: the one to wake, and this one for its agent.
+		wantCalls := []string{"GET /sessions/ses-chan", "GET /sessions/ses-dm", "GET /v1/scheduled-agents", "POST /v1/scheduled-agents"}
+		if fmt.Sprint(api.calls) != fmt.Sprint(wantCalls) {
+			t.Errorf("calls = %v, want %v", api.calls, wantCalls)
+		}
+		want := map[string]any{
+			"name": "Follow-up: Tell them the fix shipped",
+			"prompt": "Tell them the fix shipped\n\n" +
+				"This is a follow-up for session ses-chan, set from session ses-dm. If you need context, read session ses-chan first: runtm-api session history ses-chan",
+			"agent_id":             "ag-1",
+			"visibility":           "team", // ses-chan's, not the private DM's
+			"slack_integration_id": "int-1",
+			"slack_channel_id":     "C0BBB",
+			"resume_session_id":    "ses-chan",
+			"run_once":             true,
+			"run_at":               "2026-07-01T14:00:00Z",
+			"cron":                 "0 14 1 7 *",
+		}
+		if fmt.Sprint(api.created) != fmt.Sprint(want) {
+			t.Errorf("body = %v\nwant   %v", api.created, want)
+		}
+	})
+
+	t.Run("of another agent is refused", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+		api := newFollowupAPI()
+		_, err := api.run(t, "--at", "2h", "--note", "n", "--session", "ses-other")
+		if err == nil || !strings.Contains(err.Error(), "different agent") {
+			t.Errorf("err = %v, want a refusal naming a different agent", err)
+		}
+		if api.posted() {
+			t.Errorf("a follow-up into another agent's conversation was created: %v", api.created)
+		}
+		wantCalls := []string{"GET /sessions/ses-other", "GET /sessions/ses-dm"}
+		if fmt.Sprint(api.calls) != fmt.Sprint(wantCalls) {
+			t.Errorf("calls = %v, want %v", api.calls, wantCalls)
+		}
+	})
+
+	t.Run("from a session with no roster agent is refused", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "ses-plain")
+		api := newFollowupAPI()
+		_, err := api.run(t, "--at", "2h", "--note", "n", "--session", "ses-chan")
+		if err == nil || !strings.Contains(err.Error(), "different agent") {
+			t.Errorf("err = %v, want a refusal naming a different agent", err)
+		}
+		if api.posted() {
+			t.Error("expected no follow-up")
+		}
+	})
+
+	t.Run("naming the current session reads it once", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+		api := newFollowupAPI()
+		if _, err := api.run(t, "--at", "2h", "--note", "n", "--session", "ses-dm"); err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		wantCalls := []string{"GET /sessions/ses-dm", "GET /v1/scheduled-agents", "POST /v1/scheduled-agents"}
+		if fmt.Sprint(api.calls) != fmt.Sprint(wantCalls) {
+			t.Errorf("calls = %v, want %v", api.calls, wantCalls)
+		}
+		if api.created["resume_session_id"] != "ses-dm" {
+			t.Errorf("resume_session_id = %v, want ses-dm", api.created["resume_session_id"])
+		}
+	})
+
+	t.Run("outside a session needs no --agent-id", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "")
+		api := newFollowupAPI()
+		if _, err := api.run(t, "--at", "2h", "--note", "Tell them the fix shipped", "--session", "ses-chan"); err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		wantCalls := []string{"GET /sessions/ses-chan", "GET /v1/scheduled-agents", "POST /v1/scheduled-agents"}
+		if fmt.Sprint(api.calls) != fmt.Sprint(wantCalls) {
+			t.Errorf("calls = %v, want %v", api.calls, wantCalls)
+		}
+		if api.created["agent_id"] != "ag-1" || api.created["resume_session_id"] != "ses-chan" {
+			t.Errorf("body = %v, want ses-chan's agent and resume_session_id", api.created)
+		}
+		wantPrompt := "Tell them the fix shipped\n\n" +
+			"This is a follow-up for session ses-chan. If you need context, read session ses-chan first: runtm-api session history ses-chan"
+		if api.created["prompt"] != wantPrompt {
+			t.Errorf("prompt = %q\nwant     %q", api.created["prompt"], wantPrompt)
+		}
+	})
+
+	t.Run("--fresh still takes the other session's target", func(t *testing.T) {
+		t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+		api := newFollowupAPI()
+		if _, err := api.run(t, "--at", "2h", "--note", "n", "--session", "ses-chan", "--fresh"); err != nil {
+			t.Fatalf("execute: %v", err)
+		}
+		if _, sent := api.created["resume_session_id"]; sent {
+			t.Errorf("resume_session_id sent with --fresh: %v", api.created)
+		}
+		if got := postTarget(api.created); got != "slack_integration_id=int-1 slack_channel_id=C0BBB" {
+			t.Errorf("post target = %q, want ses-chan's channel", got)
+		}
+	})
 }
 
 func TestFollowupRefusals(t *testing.T) {
@@ -359,7 +593,7 @@ func TestFollowupFlagsWinOverTheSession(t *testing.T) {
 	fixClock(t, "2026-07-01T12:00:00Z")
 	t.Setenv("RUNTM_SESSION_ID", "ses-dm")
 	api := newFollowupAPI()
-	_, err := api.run(t, "--at", "2h", "--note", "n", "--agent-id", "ag-2",
+	_, err := api.run(t, "--at", "2h", "--note", "n", "--fresh", "--agent-id", "ag-2",
 		"--slack-integration", "int-2", "--slack-channel", "C0CCC")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -370,6 +604,21 @@ func TestFollowupFlagsWinOverTheSession(t *testing.T) {
 	// Visibility has no flag: it still follows the session.
 	if api.created["visibility"] != "private" {
 		t.Errorf("visibility = %v, want the session's", api.created["visibility"])
+	}
+}
+
+// Only a conversation's own agent can be woken into it, so another agent
+// needs --fresh.
+func TestFollowupAnotherAgentCannotWakeTheSession(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	t.Setenv("RUNTM_SESSION_ID", "ses-dm")
+	api := newFollowupAPI()
+	_, err := api.run(t, "--at", "2h", "--note", "n", "--agent-id", "ag-2")
+	if err == nil || !strings.Contains(err.Error(), "--fresh") {
+		t.Errorf("err = %v, want one pointing at --fresh", err)
+	}
+	if api.posted() {
+		t.Errorf("expected no follow-up, got %v", api.created)
 	}
 }
 

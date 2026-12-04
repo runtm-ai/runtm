@@ -133,6 +133,7 @@ type scheduledAgentFlags struct {
 	slackChannel     string
 	runAt            string
 	visibility       string
+	resumeSession    string
 }
 
 func (f *scheduledAgentFlags) register(cmd *cobra.Command) {
@@ -140,6 +141,7 @@ func (f *scheduledAgentFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.cron, "cron", "", "5-field UTC cron, e.g. '0 18 * * 1' (Mondays 11am PT in winter)")
 	cmd.Flags().StringVar(&f.runAt, "run-at", "", "Run once at this time instead of on a cron: RFC3339 ('2026-07-04T16:30:00Z') or from now ('30m', '2h', '3d')")
 	cmd.Flags().StringVar(&f.visibility, "visibility", "", "Who sees the sessions each run launches: private (the owner, the default) or team")
+	cmd.Flags().StringVar(&f.resumeSession, "resume-session", "", "Session id of a conversation of the same roster agent to wake with the prompt, instead of starting a new session; a new one starts when that session has ended")
 	cmd.Flags().StringVar(&f.prompt, "prompt", "", "Prompt run on every tick")
 	cmd.Flags().StringVar(&f.template, "template", "", "Org template id the session launches from")
 	cmd.Flags().StringVar(&f.agent, "agent", "", "Coding agent (claude-code, codex, …)")
@@ -222,6 +224,12 @@ func (f *scheduledAgentFlags) body(cmd *cobra.Command, onlyChanged bool) (map[st
 		}
 		body["visibility"] = f.visibility
 	}
+	if cmd.Flags().Changed("resume-session") {
+		if f.resumeSession == "" {
+			return nil, fmt.Errorf("--resume-session needs a session id")
+		}
+		body["resume_session_id"] = f.resumeSession
+	}
 	return body, nil
 }
 
@@ -289,6 +297,10 @@ of that minute, UTC.
 
 Pass --visibility team for runs every org member can see (default: private).
 
+Pass --resume-session with --agent-id to wake a conversation of that agent
+instead of starting a new session: the prompt arrives as its next turn and the
+reply goes in that conversation. A new session starts when it has ended.
+
 Pass --slack-integration and --slack-channel together to post each run's
 result to a channel. Requires admin or owner role.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -341,7 +353,7 @@ Requires admin or owner role.`,
 				return err
 			}
 			if len(body) == 0 {
-				return fmt.Errorf("pass at least one field to update (--name, --cron, --run-at, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --visibility, --slack-integration + --slack-channel)")
+				return fmt.Errorf("pass at least one field to update (--name, --cron, --run-at, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --visibility, --resume-session, --slack-integration + --slack-channel)")
 			}
 			c, _, err := requireOrgClient(rt, "scheduled agents")
 			if err != nil {
