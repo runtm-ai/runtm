@@ -56,6 +56,9 @@ func newSessionSearch(rt *Runtime) *cobra.Command {
 		templates          []string
 		sources            []string
 		creators           []string
+		rosterAgents       []string
+		mine               bool
+		includeOwn         bool
 		createdAfter       string
 		createdBefore      string
 		lastActivityAfter  string
@@ -76,11 +79,33 @@ this is the way to find a session when you know something about it.
 
   runtm-api session search -q "outbound lists"
   runtm-api session search --agent codex --created-after 2026-07-01
-  runtm-api session search --template gtm-machine --team-mode`,
+  runtm-api session search --template gtm-machine --team-mode
+
+--roster-agent narrows to the runs of one roster agent (--agent is the coding
+harness). Inside a session, --mine is the roster agent that session runs as,
+so an agent can read its own earlier runs. Without --team-mode only the key
+owner's sessions match; --team-mode --include-own covers every run this key
+can see:
+
+  runtm-api session search --mine --team-mode --include-own --limit 10`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, _, err := rt.Client()
 			if err != nil {
 				return err
+			}
+			if mine {
+				sessionID := currentSessionID()
+				if sessionID == "" {
+					return fmt.Errorf("--mine works inside a session (RUNTM_SESSION_ID is not set); pass --roster-agent with the agent's id instead")
+				}
+				session, err := readSessionContext(c, sessionID)
+				if err != nil {
+					return err
+				}
+				if session.AgentID == "" {
+					return fmt.Errorf("--mine: session %s does not run as a roster agent; pass --roster-agent with an agent's id instead", sessionID)
+				}
+				rosterAgents = append(rosterAgents, session.AgentID)
 			}
 			q := url.Values{}
 			if query != "" {
@@ -100,6 +125,9 @@ this is the way to find a session when you know something about it.
 			}
 			for _, v := range creators {
 				q.Add("creator_id", v)
+			}
+			for _, v := range rosterAgents {
+				q.Add("roster_agent", v)
 			}
 			if createdAfter != "" {
 				q.Set("created_after", createdAfter)
@@ -125,6 +153,9 @@ this is the way to find a session when you know something about it.
 			if teamMode {
 				q.Set("team_mode", "true")
 			}
+			if includeOwn {
+				q.Set("include_own", "true")
+			}
 			if limit > 0 {
 				q.Set("limit", strconv.Itoa(limit))
 			}
@@ -141,6 +172,8 @@ this is the way to find a session when you know something about it.
 	cmd.Flags().StringArrayVar(&templates, "template", nil, "Filter by template slug (repeatable)")
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "Filter by source, e.g. web_ui, agents, slack, schedule (repeatable)")
 	cmd.Flags().StringArrayVar(&creators, "creator", nil, "Filter by creator user id (repeatable)")
+	cmd.Flags().StringArrayVar(&rosterAgents, "roster-agent", nil, "Filter by the roster agent a session ran as (agent id, repeatable)")
+	cmd.Flags().BoolVar(&mine, "mine", false, "Filter by the roster agent of the current session (needs RUNTM_SESSION_ID)")
 	cmd.Flags().StringVar(&createdAfter, "created-after", "", "Created after (ISO date/datetime)")
 	cmd.Flags().StringVar(&createdBefore, "created-before", "", "Created before (ISO date/datetime)")
 	cmd.Flags().StringVar(&lastActivityAfter, "last-activity-after", "", "Last activity after (ISO date/datetime)")
@@ -149,6 +182,7 @@ this is the way to find a session when you know something about it.
 	cmd.Flags().StringVar(&excludeStates, "exclude-states", "", "Comma-separated states to exclude")
 	cmd.Flags().BoolVar(&includeDestroyed, "include-destroyed", false, "Include destroyed sessions")
 	cmd.Flags().BoolVar(&teamMode, "team-mode", false, "Search team-shared sessions (org context)")
+	cmd.Flags().BoolVar(&includeOwn, "include-own", false, "With --team-mode, also the key owner's own (private) sessions")
 	cmd.Flags().IntVar(&limit, "limit", 0, "Results per page (1-100)")
 	cmd.Flags().IntVar(&offset, "offset", 0, "Pagination offset")
 	return cmd

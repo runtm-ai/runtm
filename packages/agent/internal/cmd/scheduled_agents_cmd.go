@@ -2,7 +2,11 @@ package cmd
 
 import (
 	"fmt"
+	"math"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -62,6 +66,9 @@ See https://docs.runtm.com/cloud-api/scheduled-agents for the full schemas.`,
 	)
 	return cmd
 }
+
+// timeNow is the clock relative times resolve from; tests pin it.
+var timeNow = time.Now
 
 const scheduledAgentsPath = "/v1/scheduled-agents"
 
@@ -124,11 +131,15 @@ type scheduledAgentFlags struct {
 	disabled         bool
 	slackIntegration string
 	slackChannel     string
+	runAt            string
+	visibility       string
 }
 
 func (f *scheduledAgentFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.name, "name", "", "Display name")
 	cmd.Flags().StringVar(&f.cron, "cron", "", "5-field UTC cron, e.g. '0 18 * * 1' (Mondays 11am PT in winter)")
+	cmd.Flags().StringVar(&f.runAt, "run-at", "", "Run once at this time instead of on a cron: RFC3339 ('2026-07-04T16:30:00Z') or from now ('30m', '2h', '3d')")
+	cmd.Flags().StringVar(&f.visibility, "visibility", "", "Who sees the sessions each run launches: private (the owner, the default) or team")
 	cmd.Flags().StringVar(&f.prompt, "prompt", "", "Prompt run on every tick")
 	cmd.Flags().StringVar(&f.template, "template", "", "Org template id the session launches from")
 	cmd.Flags().StringVar(&f.agent, "agent", "", "Coding agent (claude-code, codex, …)")
@@ -193,7 +204,59 @@ func (f *scheduledAgentFlags) body(cmd *cobra.Command, onlyChanged bool) (map[st
 		body["slack_integration_id"] = f.slackIntegration
 		body["slack_channel_id"] = f.slackChannel
 	}
+	if cmd.Flags().Changed("run-at") {
+		if cmd.Flags().Changed("cron") {
+			return nil, fmt.Errorf("--cron and --run-at are mutually exclusive: --run-at runs once, --cron repeats")
+		}
+		at, err := parseWhen(f.runAt, timeNow())
+		if err != nil {
+			return nil, fmt.Errorf("--run-at: %w", err)
+		}
+		for key, value := range oneTimeFields(at) {
+			body[key] = value
+		}
+	}
+	if cmd.Flags().Changed("visibility") {
+		if f.visibility != "private" && f.visibility != "team" {
+			return nil, fmt.Errorf("--visibility must be private or team")
+		}
+		body["visibility"] = f.visibility
+	}
 	return body, nil
+}
+
+// parseWhen reads a point in time: RFC3339, or a whole number of minutes,
+// hours or days from now ("30m", "2h", "3d").
+func parseWhen(s string, now time.Time) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if at, err := time.Parse(time.RFC3339, s); err == nil {
+		return at.UTC(), nil
+	}
+	if len(s) > 1 {
+		unit := map[byte]time.Duration{'m': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}[s[len(s)-1]]
+		n, err := strconv.Atoi(s[:len(s)-1])
+		// The upper bound keeps the multiplication from overflowing.
+		if unit > 0 && err == nil && n > 0 && time.Duration(n) <= math.MaxInt64/unit {
+			return now.Add(time.Duration(n) * unit).UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time: use RFC3339 (2026-07-04T16:30:00Z) or a time from now (30m, 2h, 3d)", s)
+}
+
+// oneTimeFields is what makes a schedule run once, at `at`. The API still
+// requires a cron, so it is pinned to that UTC minute ("m h D M *"), the same
+// one the server derives from run_at. A schedule fires at the start of a
+// minute, so a time inside one is rounded up: it never runs sooner than asked.
+func oneTimeFields(at time.Time) map[string]any {
+	at = at.UTC()
+	if minute := at.Truncate(time.Minute); !minute.Equal(at) {
+		at = minute.Add(time.Minute)
+	}
+	return map[string]any{
+		"run_once": true,
+		"run_at":   at.Format(time.RFC3339),
+		"cron":     fmt.Sprintf("%d %d %d %d *", at.Minute(), at.Hour(), at.Day(), int(at.Month())),
+	}
 }
 
 func newScheduledAgentCreate(rt *Runtime) *cobra.Command {
@@ -201,7 +264,8 @@ func newScheduledAgentCreate(rt *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a scheduled agent (POST /api/v1/scheduled-agents)",
-		Long: `Create a cron-driven agent. --name, --cron, and --prompt are required.
+		Long: `Create a cron-driven agent. --name, --prompt, and --cron (or --run-at) are
+required.
 
 Agents are created enabled unless you pass --disabled. The safer order is to
 create disabled, verify with 'run-now', then enable:
@@ -216,11 +280,20 @@ Pass --agent-id to run as a roster agent: each run launches with the agent's
 template, harness and instructions, and the model set on its triggers unless
 --model names one.
 
+Pass --run-at instead of --cron for a schedule that runs once and turns itself
+off: an RFC3339 time, or a time from now (30m, 2h, 3d). It runs at the start
+of that minute, UTC.
+
+  runtm-api scheduled-agents create --name launch-check --run-at 2h \
+    --agent-id <roster_agent_id> --prompt 'Check how the launch went'
+
+Pass --visibility team for runs every org member can see (default: private).
+
 Pass --slack-integration and --slack-channel together to post each run's
 result to a channel. Requires admin or owner role.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if f.name == "" || f.cron == "" || f.prompt == "" {
-				return fmt.Errorf("--name, --cron, and --prompt are required")
+			if f.name == "" || f.prompt == "" || (f.cron == "" && f.runAt == "") {
+				return fmt.Errorf("--name, --prompt, and --cron (or --run-at for a one-time run) are required")
 			}
 			body, err := f.body(cmd, false)
 			if err != nil {
@@ -243,7 +316,6 @@ result to a channel. Requires admin or owner role.`,
 	}
 	f.register(cmd)
 	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("cron")
 	_ = cmd.MarkFlagRequired("prompt")
 	return cmd
 }
@@ -259,6 +331,7 @@ func newScheduledAgentUpdate(rt *Runtime) *cobra.Command {
   runtm-api scheduled-agents update <id> --cron '0 17 * * 1'   # DST shift
   runtm-api scheduled-agents update <id> --disabled            # stop the schedule
   runtm-api scheduled-agents update <id> --agent-id <roster_agent_id>
+  runtm-api scheduled-agents update <id> --run-at 3d           # run once, 3 days from now
 
 Requires admin or owner role.`,
 		Args: cobra.ExactArgs(1),
@@ -268,7 +341,7 @@ Requires admin or owner role.`,
 				return err
 			}
 			if len(body) == 0 {
-				return fmt.Errorf("pass at least one field to update (--name, --cron, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --slack-integration + --slack-channel)")
+				return fmt.Errorf("pass at least one field to update (--name, --cron, --run-at, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --visibility, --slack-integration + --slack-channel)")
 			}
 			c, _, err := requireOrgClient(rt, "scheduled agents")
 			if err != nil {

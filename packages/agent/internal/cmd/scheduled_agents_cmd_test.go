@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -178,6 +179,199 @@ func TestClearAgentIDSendsNull(t *testing.T) {
 	}
 	if v, ok := body["agent_id"]; !ok || v != nil {
 		t.Errorf("body = %v, want agent_id: null", body)
+	}
+}
+
+// --- one-time schedules (--run-at) and --visibility -----------------------
+
+// fixClock pins the CLI's clock for the test, so relative times resolve to a
+// known instant.
+func fixClock(t *testing.T, at string) time.Time {
+	t.Helper()
+	now, err := time.Parse(time.RFC3339, at)
+	if err != nil {
+		t.Fatalf("bad clock %q: %v", at, err)
+	}
+	prev := timeNow
+	timeNow = func() time.Time { return now }
+	t.Cleanup(func() { timeNow = prev })
+	return now
+}
+
+// bodyErr is bodyFor for argv that must be refused.
+func bodyErr(t *testing.T, argv []string, onlyChanged bool) error {
+	t.Helper()
+	f := &scheduledAgentFlags{}
+	cmd := &cobra.Command{Use: "x"}
+	f.register(cmd)
+	if err := cmd.Flags().Parse(argv); err != nil {
+		t.Fatalf("flag parse: %v", err)
+	}
+	_, err := f.body(cmd, onlyChanged)
+	return err
+}
+
+func TestRunAtSendsOneTimeFields(t *testing.T) {
+	cases := []struct {
+		name      string
+		now       string
+		runAt     string
+		wantRunAt string
+		wantCron  string
+	}{
+		{"absolute, already UTC", "2026-07-01T12:00:00Z", "2026-07-04T16:30:00Z", "2026-07-04T16:30:00Z", "30 16 4 7 *"},
+		{"absolute with an offset is sent in UTC", "2026-07-01T12:00:00Z", "2026-07-04T09:30:00-07:00", "2026-07-04T16:30:00Z", "30 16 4 7 *"},
+		{"minutes from now", "2026-07-01T12:00:00Z", "30m", "2026-07-01T12:30:00Z", "30 12 1 7 *"},
+		{"hours from now", "2026-07-01T12:00:00Z", "2h", "2026-07-01T14:00:00Z", "0 14 1 7 *"},
+		{"days from now", "2026-07-01T12:00:00Z", "3d", "2026-07-04T12:00:00Z", "0 12 4 7 *"},
+		{"relative time crosses midnight and the month", "2026-07-31T23:50:00Z", "30m", "2026-08-01T00:20:00Z", "20 0 1 8 *"},
+		// A schedule fires at the start of a minute, so a time inside one is
+		// rounded up: it never runs sooner than asked.
+		{"seconds round up to the next minute", "2026-07-01T12:00:20Z", "30m", "2026-07-01T12:31:00Z", "31 12 1 7 *"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fixClock(t, tc.now)
+			body := bodyFor(t, []string{"--run-at", tc.runAt}, true)
+			if body["run_once"] != true {
+				t.Errorf("run_once = %v, want true", body["run_once"])
+			}
+			if body["run_at"] != tc.wantRunAt {
+				t.Errorf("run_at = %v, want %s", body["run_at"], tc.wantRunAt)
+			}
+			if body["cron"] != tc.wantCron {
+				t.Errorf("cron = %v, want %q", body["cron"], tc.wantCron)
+			}
+			// An update that only moves the time must not touch anything else.
+			if len(body) != 3 {
+				t.Errorf("body = %#v, want only run_once, run_at and cron", body)
+			}
+		})
+	}
+}
+
+func TestRunAtRefusals(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	cases := []struct {
+		name string
+		argv []string
+		want string
+	}{
+		{"with --cron", []string{"--run-at", "30m", "--cron", "0 18 * * 1"}, "--cron"},
+		{"not a time", []string{"--run-at", "tomorrow"}, "--run-at"},
+		{"unknown unit", []string{"--run-at", "3w"}, "--run-at"},
+		{"zero", []string{"--run-at", "0m"}, "--run-at"},
+		{"negative", []string{"--run-at", "-5m"}, "--run-at"},
+		{"date without a time", []string{"--run-at", "2026-07-04"}, "--run-at"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := bodyErr(t, tc.argv, true)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v, want one naming %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestVisibilityFlag(t *testing.T) {
+	for _, v := range []string{"private", "team"} {
+		body := bodyFor(t, []string{"--visibility", v}, true)
+		if body["visibility"] != v || len(body) != 1 {
+			t.Errorf("body = %#v, want only visibility %s", body, v)
+		}
+	}
+	if err := bodyErr(t, []string{"--visibility", "public"}, true); err == nil {
+		t.Error("expected an error for a visibility the API does not have")
+	}
+	// Unset on create, so the server default (private) applies.
+	body := bodyFor(t, []string{"--name", "n", "--cron", "0 * * * *", "--prompt", "p"}, false)
+	if _, ok := body["visibility"]; ok {
+		t.Errorf("visibility sent when the flag was not passed: %#v", body)
+	}
+}
+
+// scheduleRuntime serves the scheduled-agents API and records what the
+// command sent.
+func scheduleRuntime(t *testing.T) (rt *Runtime, calls *[]string, body *map[string]any) {
+	t.Helper()
+	calls, body = &[]string{}, &map[string]any{}
+	rt, _ = shareRuntime(t, func(w http.ResponseWriter, r *http.Request) {
+		*calls = append(*calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/cloud"))
+		_ = json.NewDecoder(r.Body).Decode(body)
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"sched-1"}`)
+	})
+	t.Setenv("RUNTM_ORG_ID", "org_test")
+	return rt, calls, body
+}
+
+func TestCreateWithRunAtNeedsNoCron(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, body := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--name", "ping", "--prompt", "Ask how the launch went", "--run-at", "2h", "--visibility", "team"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "POST /v1/scheduled-agents" {
+		t.Fatalf("calls = %v, want one POST", *calls)
+	}
+	want := map[string]any{
+		"name":       "ping",
+		"prompt":     "Ask how the launch went",
+		"run_once":   true,
+		"run_at":     "2026-07-01T14:00:00Z",
+		"cron":       "0 14 1 7 *",
+		"visibility": "team",
+	}
+	if fmt.Sprint(*body) != fmt.Sprint(want) {
+		t.Errorf("body = %v\nwant   %v", *body, want)
+	}
+}
+
+func TestCreateNeedsCronOrRunAt(t *testing.T) {
+	rt, calls, _ := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--name", "ping", "--prompt", "go"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--run-at") {
+		t.Errorf("err = %v, want one naming --cron and --run-at", err)
+	}
+	if len(*calls) != 0 {
+		t.Errorf("calls = %v, want none", *calls)
+	}
+}
+
+func TestCreateRefusesCronWithRunAt(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, _ := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--name", "ping", "--prompt", "go", "--cron", "0 18 * * 1", "--run-at", "2h"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.Execute(); err == nil {
+		t.Error("expected an error for --cron with --run-at")
+	}
+	if len(*calls) != 0 {
+		t.Errorf("calls = %v, want none", *calls)
+	}
+}
+
+func TestUpdateRunAtMovesAOneTimeSchedule(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, body := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"update", "sched-1", "--run-at", "2026-07-02T08:15:00Z"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "PATCH /v1/scheduled-agents/sched-1" {
+		t.Fatalf("calls = %v, want one PATCH", *calls)
+	}
+	want := map[string]any{"run_once": true, "run_at": "2026-07-02T08:15:00Z", "cron": "15 8 2 7 *"}
+	if fmt.Sprint(*body) != fmt.Sprint(want) {
+		t.Errorf("body = %v\nwant   %v", *body, want)
 	}
 }
 

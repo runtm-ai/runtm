@@ -79,6 +79,29 @@ Create the template, attach skills and MCP servers, verify with `template get`, 
 - **Budget caps do not pause anything.** They flag on the scorecard and write an audit event.
 - **Subagents are ordinary agents.** Delegate with `session launch --agent-id <uuid>` (or `session create --agent-id`), plus a `PreToolUse` gate hook when a human has to see it first; pass `--approval-id` when the callee's caller edge demands an approval. The callee's caller list decides who may launch it — naming any caller closes it to everyone else — and chains cap at 3 hops. Build and prove each child alone before wiring the orchestrator; children never delegate.
 
+## Follow up later
+
+When something needs another look (a deploy to check in two hours, a reply to chase on Friday), set a follow-up instead of waiting or polling. Inside a session it needs nothing else: it runs once as the same roster agent, keeps the conversation's visibility, and posts its result to the same Slack channel or DM. From any other conversation the result is only in Runs; `posts_to` in the output says which.
+
+```bash
+runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"   # RFC3339, or 30m / 2h / 3d from now
+runtm-api followup list                                                                    # the ones still to run
+runtm-api followup cancel <id>
+```
+
+The run starts fresh: it gets the note and this session's id, nothing else. Write the note for someone who was not in this conversation. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`.
+
+## Find your earlier runs
+
+A run does not remember the others. Before repeating work, or when someone refers to something you did, read your own earlier runs:
+
+```bash
+runtm-api session search --mine --team-mode --include-own --limit 10   # runs of this session's roster agent that this key can see
+runtm-api session history <session_id>                                 # what one of them was asked and answered
+```
+
+`--mine` is the roster agent of the current session; `-q <text>` and `--created-after <date>` narrow it. Outside a session use `--roster-agent <agent_id>`.
+
 ## Auth and org context
 
 ```bash
@@ -109,6 +132,6 @@ Inside a session, a missing scope is final. The injected key never carries `inte
 
 `runtm-api <area> --help` lists subcommands; nested trees exist (`session deploy --help`, `template guardrails --help`).
 
-`auth`, `session`, `template`, `agents` (roster; `--type slack|github|linear|email` for triggers), `scheduled-agents`, `skills`, `mcp`, `tools`, `guardrails` (`rules|hooks|network` content plus `limits|allowlist` settings), `secrets`, `instructions`, `providers` (LLM keys), `groups`, `deployments`, `github`, `activity`, `docs`.
+`auth`, `session`, `template`, `agents` (roster; `--type slack|github|linear|email` for triggers), `scheduled-agents`, `followup`, `skills`, `mcp`, `tools`, `guardrails` (`rules|hooks|network` content plus `limits|allowlist` settings), `secrets`, `instructions`, `providers` (LLM keys), `groups`, `deployments`, `github`, `activity`, `docs`.
 
 The full command table with flags is `cloud-api/agent-cli.md`.
