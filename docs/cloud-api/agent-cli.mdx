@@ -80,7 +80,7 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api session list` | List sessions for the API key. |
 | `runtm-api session status <id>` | Get state + `last_prompt` polling fields. |
 | `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. |
-| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. |
+| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs; `--mine` is the current session's agent. |
 | `runtm-api session exec <id> -- <cmd>` | Run one command in the sandbox. Add `--json` for `{stdout, stderr, exit_code}`. |
 | `runtm-api session connect <id>` | Attach an interactive PTY (needs a TTY on stdin). |
 | `runtm-api session grade <id>` | The run's evaluation verdict. |
@@ -100,6 +100,8 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api skills import\|discover\|resync\|lock\|unlock` | Skill lifecycle at org scale. |
 | `runtm-api scheduled-agents list` | Cron-driven agents, with `next_run_at`. |
 | `runtm-api scheduled-agents run-now <id>` | Fire one run immediately (works on disabled agents). |
+| `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. |
+| `runtm-api followup --at <time> --note <text>` | Come back to the current conversation later. `followup list\|cancel` manage the pending ones. |
 | `runtm-api groups usage <team_id>` | What an owning group owns. |
 | `runtm-api github installations\|repos\|add-repo` | GitHub App installations and repo access. |
 | `runtm-api deployments list\|get\|logs\|destroy` | The deployments sessions ship (alias: `deploy`). |
@@ -278,12 +280,42 @@ Aliases: `scheduled-agents` also answers to `schedules` and `cron`; `run-now` al
 - The prompt decides the output shape. A prompt that ends "post the Block Kit JSON" pastes raw JSON into the channel; ask for a short plain-text summary when a person reads it.
 - Pause with `--disabled` rather than delete: the scheduler job goes away, the prompt, template and post target stay.
 - "It was supposed to run and nothing happened", in order: `get <id>` and check `enabled` and `next_run_at`; compare `last_run_at` with the expected time (unchanged means the tick never fired, updated means the failure is inside the run); `run-now` to reproduce, a `502` carries the reason; `session history <last_session_id>`.
+- `--run-at <time>` in place of `--cron` makes a schedule that runs once and then turns itself off. The time is RFC3339 (`2026-07-04T16:30:00Z`) or a time from now (`30m`, `2h`, `3d`). The CLI sends `run_once`, `run_at` in UTC, and the cron pinned to that minute; a time inside a minute is rounded up to the next one. `--cron` with `--run-at` is an error. `update <id> --run-at` moves it.
+- `--visibility team` makes each run visible to every org member. The default is `private`: only the schedule's owner sees the runs.
+
+## Follow-ups
+
+`followup` is how an agent comes back to a conversation later. It creates a one-time scheduled agent named `Follow-up: <note>`, and that name is how `list` and `cancel` recognise one.
+
+```bash
+runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"
+runtm-api followup list
+runtm-api followup cancel <id>
+```
+
+- Inside a session (`RUNTM_SESSION_ID` is set) it reads the session once and copies the roster agent it runs as, its visibility (a follow-up set in a private DM stays private), and where to post. A Slack conversation gets the same integration and channel, which covers channels and DMs. Any other conversation gets no post target: the result is only in Runs, and `posts_to` in the output says so.
+- Outside a session pass `--agent-id`, and `--slack-integration` with `--slack-channel` to post the result. The same flags override what a session provides.
+- The run starts fresh. Its prompt is the note, the id of the session that set it, and one line telling it to read that session for context.
+- Limits, enforced by the CLI: 2 minutes to 30 days ahead, a note of up to 500 characters, 10 pending follow-ups per agent. They keep an agent from flooding itself and are not a security boundary: the same key can call the schedules API.
+- `followup list` returns `{"followups": [...], "count": n}`: the pending ones of the current session's agent (`--agent-id` picks another, `--all` adds the ones that ran). `followup cancel <id>` deletes one, and refuses a schedule that is not a follow-up.
+- It needs `sessions:write`. A session whose key was minted for the roster agent itself usually lacks that scope, and `followup` then returns `403`.
+
+## An agent's earlier runs
+
+`session search --roster-agent <agent_id>` (repeatable) returns the sessions that ran as that roster agent. `--agent` is the coding harness, a different filter. Inside a session `--mine` resolves the current session's roster agent from `RUNTM_SESSION_ID`.
+
+```bash
+runtm-api session search --mine --team-mode --include-own --limit 10
+runtm-api session history <session_id>
+```
+
+Without `--team-mode` only the key owner's sessions match. `--team-mode --include-own` returns team-shared sessions plus the owner's private ones, which is every run of the agent the key can see.
 
 ## Subcommand discovery
 
 ```bash
 runtm-api --help
-runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers
+runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, followup, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers
 runtm-api session deploy --help
 runtm-api template fix-session --help
 ```
