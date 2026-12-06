@@ -28,9 +28,9 @@ import (
 //	DELETE "/{id}"           schedules:write  (delete, admin)
 //
 // sessions:write still passes where schedules:write is asked for. A roster
-// agent's own session key has schedules:write while the agent is Proactive; on
-// that key it reaches only a one-time schedule that wakes one of the agent's
-// conversations (a follow-up), cancelling one, and re-timing its check-in.
+// agent's own session key has schedules:write; on that key it reaches only a
+// one-time schedule that wakes one of the agent's conversations (a follow-up),
+// cancelling one, and re-timing a Proactive agent's check-in.
 //
 // `run-now` exists so a schedule can be validated on demand: it executes the
 // identical path the cron tick takes, so a bad template or missing Slack

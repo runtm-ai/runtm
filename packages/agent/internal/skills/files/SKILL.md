@@ -1,6 +1,6 @@
 ---
 name: runtm
-description: "Runtm (Runtime) Cloud, the platform where operations teams create and run AI agents, and its CLI runtm-api. Use for anything about runtm, runtime, runtm cloud, sessions, cloud sandboxes, templates, the agent roster, evaluation rubrics and scorecards, scheduled agents and cron, triggers (Slack, Linear, GitHub, Email, WhatsApp, SMS), skills, MCP servers, tool providers and integrations, guardrails, approvals, deployments, or when asked to build, create, or fix an agent (support agent, risk agent, underwriting agent). The method and every recipe live in the docs at https://docs.runtm.com/llms.txt; this file tells you how to read them and the few rules that fail silently."
+description: "Runtm (Runtime) Cloud, the platform where operations teams create and run AI agents, and its CLI runtm-api. Use for anything about runtm, runtime, runtm cloud, sessions, cloud sandboxes, templates, the agent roster, evaluation rubrics and scorecards, scheduled agents and cron, reminders and follow-ups (coming back to a conversation later), triggers (Slack, Linear, GitHub, Email, WhatsApp, SMS), skills, MCP servers, tool providers and integrations, guardrails, approvals, deployments, or when asked to build, create, or fix an agent (support agent, risk agent, underwriting agent). The method and every recipe live in the docs at https://docs.runtm.com/llms.txt; this file tells you how to read them and the few rules that fail silently."
 metadata:
   version: "0.12.0"
   repository: https://github.com/runtm-ai/runtm
@@ -81,18 +81,22 @@ Create the template, attach skills and MCP servers, verify with `template get`, 
 
 ## Follow up later
 
-When something needs another look (a deploy to check in two hours, a reply to chase on Friday), schedule it instead of waiting or polling. A follow-up is a schedule that runs once and wakes a conversation: at that time the conversation gets the prompt as its next turn, and the reply goes where the conversation is, in its own thread. Inside a session, `RUNTM_SESSION_ID` is the conversation you are in.
+When something needs another look, or a person asks to be reminded (a deploy to check in two hours, "don't let me forget to register tonight"), schedule it. Nothing else brings you back: a reminder kept any other way is gone when this run ends. A follow-up is a schedule that runs once and wakes a conversation: at that time the conversation gets the prompt as its next turn, and you reply where the conversation is, in its own thread. Inside a session, `RUNTM_SESSION_ID` is the conversation you are in.
 
 ```bash
 runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" \
-  --prompt "Check that the deploy held and say so in one line"   # --run-at: RFC3339, or 30m / 2h / 3d from now
-runtm-api scheduled-agents create --run-at 1d --resume-session <session_id> \
-  --prompt "Tell them the fix shipped"                            # wake another conversation of yours
+  --prompt "Check that the deploy held and say so in one line"   # --run-at: 30m / 2h / 3d from now
+runtm-api scheduled-agents create --run-at "2026-12-05T20:00:00-08:00" --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Remind Carlos to register for the 10k"               # or a time, with the person's UTC offset
 runtm-api scheduled-agents list                                    # the ones still to run
 runtm-api scheduled-agents delete <id> --yes                       # cancel one
 ```
 
-A one-time run is named after its prompt unless you pass `--name`. If the session has ended by then, a new run starts instead with the prompt and the session's id, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise it stays on the run. So write the prompt for someone who was not in this conversation. From an agent's own session key this works while the agent is Proactive, for conversations of the same roster agent only, and the server decides who the run is for, who can see it and where it posts. Limits: 30 days ahead, 10 pending per agent. `403` means this agent is not Proactive and cannot schedule: say so, do not retry. `409` means a limit was reached (10 pending, or 20 set in a day):
+**Times.** This computer's clock is UTC. Read a time in the person's zone, not yours: a Slack message carries `sender_local_time` and `sender_time_zone` under it. When they give no exact time ("tonight", "tomorrow morning", "before it closes"), pick a sensible one, say which, and do not ask.
+
+A one-time run is named after its prompt unless you pass `--name`. If the session has ended by then, a new run starts instead with the prompt and the session's id, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise it stays on the run. So write the prompt for someone who was not in this conversation.
+
+Any roster agent can do this from its own session key, for conversations of the same agent; the server decides who the run is for, who can see it and where it posts. Limits: 30 days ahead, 10 pending per agent, 20 set in a day. If it fails, say so plainly and do not retry: `403` means this agent may not schedule (it is disabled, or an admin narrowed its access); `409` means a limit was reached; "did not accept --resume-session" means this Runtime server cannot wake a conversation yet. In each case tell the person you cannot come back to this on your own.
 
 ## Find your earlier runs
 
