@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -348,12 +349,48 @@ result to a channel. Requires admin or owner role.`,
 				return err
 			}
 			resp, err := c.PostJSON(scheduledAgentsPath, body)
+			if err == nil {
+				if id, woken := wakesItsConversation(resp, body); !woken {
+					// Take it back: saved as it is, it would start a new run.
+					if id != "" {
+						_, _ = c.Delete(scheduledAgentPath(id))
+					}
+					return errCannotWake("nothing was scheduled")
+				}
+			}
 			return runJSON(rt, resp, err)
 		},
 	}
 	f.register(cmd)
 	_ = cmd.MarkFlagRequired("prompt")
 	return cmd
+}
+
+// wakesItsConversation reports whether the server stored the conversation a
+// schedule was asked to wake, and the schedule's id. True when none was asked
+// for.
+//
+// Every sandbox updates this CLI on its own, so it can be newer than the
+// server it talks to. A server from before conversations could be woken
+// ignores resume_session_id and saves a schedule that starts a NEW run: a
+// reminder would never reach the conversation it was promised in.
+func wakesItsConversation(resp []byte, body map[string]any) (id string, woken bool) {
+	want, asked := body["resume_session_id"].(string)
+	if !asked {
+		return "", true
+	}
+	var saved struct {
+		ID              string `json:"id"`
+		ResumeSessionID string `json:"resume_session_id"`
+	}
+	if err := json.Unmarshal(resp, &saved); err != nil {
+		return "", false
+	}
+	return saved.ID, saved.ResumeSessionID == want
+}
+
+func errCannotWake(outcome string) error {
+	return fmt.Errorf("this Runtime server did not accept --resume-session (it is older than this CLI and cannot wake a conversation yet), so %s. Tell the person you cannot come back to this conversation on your own yet", outcome)
 }
 
 // promptName names a one-time schedule after its prompt: the first line with
@@ -398,6 +435,11 @@ Requires admin or owner role.`,
 				return err
 			}
 			resp, err := c.PatchJSON(scheduledAgentPath(args[0]), body)
+			if err == nil {
+				if _, woken := wakesItsConversation(resp, body); !woken {
+					return errCannotWake("the schedule still starts a new run")
+				}
+			}
 			return runJSON(rt, resp, err)
 		},
 	}

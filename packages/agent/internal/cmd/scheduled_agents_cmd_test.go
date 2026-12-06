@@ -354,9 +354,32 @@ func TestCreateWithRunAtNeedsNoCron(t *testing.T) {
 // A follow-up is not its own command: it is a schedule that runs once and wakes
 // a conversation. An agent sets one for the conversation it is in with
 // --resume-session "$RUNTM_SESSION_ID", and needs no name for it.
+// wakingRuntime is a server that stores resume_session_id (supportsWake) or one
+// older than this CLI, which ignores the field and answers without it.
+func wakingRuntime(t *testing.T, supportsWake bool) (rt *Runtime, calls *[]string, body *map[string]any) {
+	t.Helper()
+	calls, body = &[]string{}, &map[string]any{}
+	rt, _ = shareRuntime(t, func(w http.ResponseWriter, r *http.Request) {
+		*calls = append(*calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/cloud"))
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewDecoder(r.Body).Decode(body)
+		stored := map[string]any{"id": "sched-1"}
+		if supportsWake {
+			stored["resume_session_id"] = (*body)["resume_session_id"]
+		}
+		_ = json.NewEncoder(w).Encode(stored)
+	})
+	t.Setenv("RUNTM_ORG_ID", "org_test")
+	return rt, calls, body
+}
+
 func TestAFollowUpIsAOneTimeScheduleThatWakesASession(t *testing.T) {
 	fixClock(t, "2026-07-01T12:00:00Z")
-	rt, calls, body := scheduleRuntime(t)
+	rt, calls, body := wakingRuntime(t, true)
 	cmd := NewScheduledAgentsCommand(rt)
 	cmd.SetArgs([]string{"create", "--run-at", "2h", "--resume-session", "ses-1",
 		"--prompt", "Check that the deploy held\nand say so in one line"})
@@ -376,6 +399,55 @@ func TestAFollowUpIsAOneTimeScheduleThatWakesASession(t *testing.T) {
 	}
 	if fmt.Sprint(*body) != fmt.Sprint(want) {
 		t.Errorf("body = %v\nwant   %v", *body, want)
+	}
+}
+
+// Every sandbox updates this CLI on its own, so it can be newer than the server it
+// talks to. A server from before conversations could be woken ignores
+// resume_session_id and would save a one-time schedule that starts a NEW run:
+// the reminder would never reach the conversation it was promised in. The CLI
+// takes that schedule back and says why.
+func TestAServerThatCannotWakeAConversationSchedulesNothing(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, _ := wakingRuntime(t, false)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--run-at", "2h", "--resume-session", "ses-1", "--prompt", "Check the deploy"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--resume-session") || !strings.Contains(err.Error(), "nothing was scheduled") {
+		t.Fatalf("err = %v, want one saying nothing was scheduled because of --resume-session", err)
+	}
+	want := []string{"POST /v1/scheduled-agents", "DELETE /v1/scheduled-agents/sched-1"}
+	if fmt.Sprint(*calls) != fmt.Sprint(want) {
+		t.Errorf("calls = %v, want %v", *calls, want)
+	}
+}
+
+func TestUpdatingToWakeAConversationOnAnOlderServerSaysItDidNotTake(t *testing.T) {
+	rt, calls, _ := wakingRuntime(t, false)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"update", "sched-1", "--resume-session", "ses-1"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--resume-session") {
+		t.Fatalf("err = %v, want one naming --resume-session", err)
+	}
+	if fmt.Sprint(*calls) != fmt.Sprint([]string{"PATCH /v1/scheduled-agents/sched-1"}) {
+		t.Errorf("calls = %v, want only the PATCH", *calls)
+	}
+}
+
+// A schedule that wakes nothing is saved as before, whatever the server's age.
+func TestAScheduleThatWakesNothingNeedsNoCheck(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, _ := wakingRuntime(t, false)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--run-at", "2h", "--prompt", "Check the deploy"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if fmt.Sprint(*calls) != fmt.Sprint([]string{"POST /v1/scheduled-agents"}) {
+		t.Errorf("calls = %v, want only the POST", *calls)
 	}
 }
 
