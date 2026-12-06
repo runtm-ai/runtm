@@ -50,20 +50,6 @@ func TestSessionSearchRosterAgentFlags(t *testing.T) {
 			wantCalls:  []string{"GET /sessions:search"},
 		},
 		{
-			name:       "--mine is the roster agent of the current session",
-			sessionEnv: "ses-1",
-			argv:       []string{"--mine"},
-			wantAgents: []string{"ag-1"},
-			wantCalls:  []string{"GET /sessions/ses-1", "GET /sessions:search"},
-		},
-		{
-			name:       "--mine adds to --roster-agent",
-			sessionEnv: "ses-1",
-			argv:       []string{"--roster-agent", "ag-2", "--mine"},
-			wantAgents: []string{"ag-2", "ag-1"},
-			wantCalls:  []string{"GET /sessions/ses-1", "GET /sessions:search"},
-		},
-		{
 			name:      "neither flag sends neither parameter",
 			argv:      []string{"-q", "ledger"},
 			wantCalls: []string{"GET /sessions:search"},
@@ -91,32 +77,12 @@ func TestSessionSearchRosterAgentFlags(t *testing.T) {
 	}
 }
 
-func TestSessionSearchMineRefusals(t *testing.T) {
-	cases := []struct {
-		name       string
-		sessionEnv string
-		want       string
-		wantCalls  []string
-	}{
-		{"outside a session", "", "RUNTM_SESSION_ID", nil},
-		{"the session runs as no roster agent", "ses-plain", "roster agent", []string{"GET /sessions/ses-plain"}},
-		{"the session cannot be read", "ses-gone", "Session not found", []string{"GET /sessions/ses-gone"}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			rt, calls, _ := searchRuntime(t, map[string]string{"ses-plain": `{"id":"ses-plain","agent_id":null}`})
-			t.Setenv("RUNTM_SESSION_ID", tc.sessionEnv)
-			cmd := newSessionSearch(rt)
-			cmd.SetArgs([]string{"--mine"})
-			cmd.SilenceUsage, cmd.SilenceErrors = true, true
-			err := cmd.Execute()
-			if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("err = %v, want one naming %q", err, tc.want)
-			}
-			// It must never fall through to an unfiltered search.
-			if fmt.Sprint(*calls) != fmt.Sprint(tc.wantCalls) {
-				t.Errorf("calls = %v, want %v", *calls, tc.wantCalls)
-			}
-		})
+// An agent names itself by id (its instructions carry it), so the CLI has no
+// flag that means "mine": one that an agent could forget, and that needed a
+// read of the current session to resolve.
+func TestSessionSearchHasNoMineFlag(t *testing.T) {
+	rt, _, _ := searchRuntime(t, nil)
+	if newSessionSearch(rt).Flags().Lookup("mine") != nil {
+		t.Error("--mine should be gone: use --roster-agent <agent_id>")
 	}
 }

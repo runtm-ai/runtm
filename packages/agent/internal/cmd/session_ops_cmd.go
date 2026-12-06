@@ -57,7 +57,6 @@ func newSessionSearch(rt *Runtime) *cobra.Command {
 		sources            []string
 		creators           []string
 		rosterAgents       []string
-		mine               bool
 		includeOwn         bool
 		createdAfter       string
 		createdBefore      string
@@ -82,30 +81,15 @@ this is the way to find a session when you know something about it.
   runtm-api session search --template gtm-machine --team-mode
 
 --roster-agent narrows to the runs of one roster agent (--agent is the coding
-harness). Inside a session, --mine is the roster agent that session runs as,
-so an agent can read its own earlier runs. Without --team-mode only the key
-owner's sessions match; --team-mode --include-own covers every run this key
-can see:
+harness), which is how an agent reads its own earlier runs: by its agent id.
+Without --team-mode only the key owner's sessions match; --team-mode
+--include-own covers every run this key can see:
 
-  runtm-api session search --mine --team-mode --include-own --limit 10`,
+  runtm-api session search --roster-agent <agent_id> --team-mode --include-own --limit 10`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, _, err := rt.Client()
 			if err != nil {
 				return err
-			}
-			if mine {
-				sessionID := currentSessionID()
-				if sessionID == "" {
-					return fmt.Errorf("--mine works inside a session (RUNTM_SESSION_ID is not set); pass --roster-agent with the agent's id instead")
-				}
-				session, err := readSessionContext(c, sessionID)
-				if err != nil {
-					return err
-				}
-				if session.AgentID == "" {
-					return fmt.Errorf("--mine: session %s does not run as a roster agent; pass --roster-agent with an agent's id instead", sessionID)
-				}
-				rosterAgents = append(rosterAgents, session.AgentID)
 			}
 			q := url.Values{}
 			if query != "" {
@@ -173,7 +157,6 @@ can see:
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "Filter by source, e.g. web_ui, agents, slack, schedule (repeatable)")
 	cmd.Flags().StringArrayVar(&creators, "creator", nil, "Filter by creator user id (repeatable)")
 	cmd.Flags().StringArrayVar(&rosterAgents, "roster-agent", nil, "Filter by the roster agent a session ran as (agent id, repeatable)")
-	cmd.Flags().BoolVar(&mine, "mine", false, "Filter by the roster agent of the current session (needs RUNTM_SESSION_ID)")
 	cmd.Flags().StringVar(&createdAfter, "created-after", "", "Created after (ISO date/datetime)")
 	cmd.Flags().StringVar(&createdBefore, "created-before", "", "Created before (ISO date/datetime)")
 	cmd.Flags().StringVar(&lastActivityAfter, "last-activity-after", "", "Last activity after (ISO date/datetime)")

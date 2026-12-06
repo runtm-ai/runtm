@@ -13,10 +13,10 @@ This is the *time*-driven automation primitive. For *event*-driven agents (a Sla
 |--------|------|-------|
 | `GET` | `/api/v1/scheduled-agents` | `sessions:read` |
 | `GET` | `/api/v1/scheduled-agents/{agent_id}` | `sessions:read` |
-| `POST` | `/api/v1/scheduled-agents` | `sessions:write` + admin |
-| `PATCH` | `/api/v1/scheduled-agents/{agent_id}` | `sessions:write` + admin |
+| `POST` | `/api/v1/scheduled-agents` | `schedules:write` + admin |
+| `PATCH` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` + admin |
 | `POST` | `/api/v1/scheduled-agents/{agent_id}:run` | `sessions:write` + admin |
-| `DELETE` | `/api/v1/scheduled-agents/{agent_id}` | `sessions:write` + admin |
+| `DELETE` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` + admin |
 
 All endpoints are organization-scoped and require the `X-Organization-Id` header. Mutations additionally require an **admin or owner** role, because a run costs compute and can post to a shared channel.
 

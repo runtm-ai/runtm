@@ -21,10 +21,15 @@ import (
 //
 //	GET    ""                sessions:read    (list)
 //	GET    "/{id}"           sessions:read    (get)
-//	POST   ""                sessions:write   (create, admin)
-//	PATCH  "/{id}"           sessions:write   (update, admin)
-//	POST   "/{id}:run"       sessions:write   (run now, admin)
-//	DELETE "/{id}"           sessions:write   (delete, admin)
+//	POST   ""                schedules:write  (create, admin)
+//	PATCH  "/{id}"           schedules:write  (update, admin)
+//	POST   "/{id}:run"       sessions:write   (run now, admin: it starts a session)
+//	DELETE "/{id}"           schedules:write  (delete, admin)
+//
+// sessions:write still passes where schedules:write is asked for. A roster
+// agent's own session key has schedules:write while the agent is Proactive; on
+// that key it reaches only a one-time schedule that wakes one of the agent's
+// conversations (a follow-up), cancelling one, and re-timing its check-in.
 //
 // `run-now` exists so a schedule can be validated on demand: it executes the
 // identical path the cron tick takes, so a bad template or missing Slack
@@ -272,8 +277,9 @@ func newScheduledAgentCreate(rt *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a scheduled agent (POST /api/v1/scheduled-agents)",
-		Long: `Create a cron-driven agent. --name, --prompt, and --cron (or --run-at) are
-required.
+		Long: `Create a cron-driven agent. --prompt and --cron (or --run-at) are required,
+and --name with --cron. A one-time run is named after its prompt unless
+--name says otherwise.
 
 Agents are created enabled unless you pass --disabled. The safer order is to
 create disabled, verify with 'run-now', then enable:
@@ -301,11 +307,30 @@ Pass --resume-session with --agent-id to wake a conversation of that agent
 instead of starting a new session: the prompt arrives as its next turn and the
 reply goes in that conversation. A new session starts when it has ended.
 
+A follow-up is the two together: one run, later, in a conversation. Inside a
+session, RUNTM_SESSION_ID is the conversation you are in:
+
+  runtm-api scheduled-agents create --run-at 2h \
+    --resume-session "$RUNTM_SESSION_ID" \
+    --prompt 'Check that the deploy held and say so in one line'
+  runtm-api scheduled-agents list                # the ones still to run
+  runtm-api scheduled-agents delete <id> --yes   # cancel one
+
+From a roster agent's own session key that is all a follow-up needs: the
+server takes who it runs for, who can see it and where it posts from the
+conversation, and allows 10 pending, 30 days ahead.
+
 Pass --slack-integration and --slack-channel together to post each run's
 result to a channel. Requires admin or owner role.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if f.name == "" || f.prompt == "" || (f.cron == "" && f.runAt == "") {
-				return fmt.Errorf("--name, --prompt, and --cron (or --run-at for a one-time run) are required")
+			if f.prompt == "" || (f.cron == "" && f.runAt == "") {
+				return fmt.Errorf("--prompt and --cron (or --run-at for a one-time run) are required")
+			}
+			if f.name == "" {
+				if f.runAt == "" {
+					return fmt.Errorf("--name is required with --cron: it is how a repeating schedule is found later")
+				}
+				f.name = promptName(f.prompt)
 			}
 			body, err := f.body(cmd, false)
 			if err != nil {
@@ -327,9 +352,22 @@ result to a channel. Requires admin or owner role.`,
 		},
 	}
 	f.register(cmd)
-	_ = cmd.MarkFlagRequired("name")
 	_ = cmd.MarkFlagRequired("prompt")
 	return cmd
+}
+
+// promptName names a one-time schedule after its prompt: the first line with
+// text, cut to 60 characters. One run needs no name of its own to be found.
+func promptName(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if runes := []rune(line); len(runes) > 60 {
+				line = string(runes[:60])
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func newScheduledAgentUpdate(rt *Runtime) *cobra.Command {

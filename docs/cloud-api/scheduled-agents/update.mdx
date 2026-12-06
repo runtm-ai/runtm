@@ -6,7 +6,7 @@ description: "Edit a scheduled agent; omitted fields are left unchanged"
 
 Partial update. Changing `cron` or `enabled` reconciles the Cloud Scheduler job in the same request; other fields only touch the row. Prefer disabling over deleting when pausing a schedule: it removes the scheduler job but keeps the prompt, template binding, and Slack target, so re-enabling is one call.
 
-**Required scope:** `sessions:write` and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
 
 ## Path Parameters
 

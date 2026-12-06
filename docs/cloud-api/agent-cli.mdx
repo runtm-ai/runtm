@@ -80,7 +80,7 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api session list` | List sessions for the API key. |
 | `runtm-api session status <id>` | Get state + `last_prompt` polling fields. |
 | `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. |
-| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs; `--mine` is the current session's agent. |
+| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs. |
 | `runtm-api session exec <id> -- <cmd>` | Run one command in the sandbox. Add `--json` for `{stdout, stderr, exit_code}`. |
 | `runtm-api session connect <id>` | Attach an interactive PTY (needs a TTY on stdin). |
 | `runtm-api session grade <id>` | The run's evaluation verdict. |
@@ -100,8 +100,7 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api skills import\|discover\|resync\|lock\|unlock` | Skill lifecycle at org scale. |
 | `runtm-api scheduled-agents list` | Cron-driven agents, with `next_run_at`. |
 | `runtm-api scheduled-agents run-now <id>` | Fire one run immediately (works on disabled agents). |
-| `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. |
-| `runtm-api followup --at <time> --note <text>` | Come back to the current conversation later, or to another one with `--session <id>`. `followup list\|cancel` manage the pending ones. |
+| `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. With `--resume-session <id>` it wakes that conversation: a follow-up. |
 | `runtm-api agents update <id> --proactive\|--memory-file <path>` | Turn a roster agent's daily check-in and memory on, and set that memory. |
 | `runtm-api groups usage <team_id>` | What an owning group owns. |
 | `runtm-api github installations\|repos\|add-repo` | GitHub App installations and repo access. |
@@ -288,40 +287,41 @@ Aliases: `scheduled-agents` also answers to `schedules` and `cron`; `run-now` al
 
 ## Follow-ups
 
-`followup` is how an agent comes back to a conversation later. It creates a one-time scheduled agent named `Follow-up: <note>`, and that name is how `list` and `cancel` recognise one.
+A follow-up is how an agent comes back to a conversation later. It is not a command of its own: it is a scheduled agent that runs once (`--run-at`) and wakes a conversation (`--resume-session`).
 
 ```bash
-runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"
-runtm-api followup --at 1d --session <session_id> --note "Tell them the fix shipped"
-runtm-api followup list
-runtm-api followup cancel <id>
+runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Check that the deploy held and say so in one line"
+runtm-api scheduled-agents create --run-at 1d --resume-session <session_id> \
+  --prompt "Tell them the fix shipped"
+runtm-api scheduled-agents list
+runtm-api scheduled-agents delete <id> --yes
 ```
 
-- Inside a session (`RUNTM_SESSION_ID` is set) it reads the session once and copies the roster agent it runs as, its visibility (a follow-up set in a private DM stays private), and where to post. It sends that session as `resume_session_id`, so the server wakes the conversation with the note and the reply goes in its own thread.
-- When the session has ended by then, the server starts a new run instead, and the post target decides where its result goes. A Slack conversation gets the same integration and channel, which covers channels and DMs. An email conversation gets an email from the same inbox to its sender: with a person's key the CLI finds the email integration by the conversation's inbox, which needs `integrations:read`; with an agent's own key the server finds it. Any other conversation has no post target: the result is only in Runs. `posts_to` in the output says what the server saved, and why when there is none.
-- `--fresh` sends no `resume_session_id`: a new run from the start. The prompt is the same either way: the note, the id of the session, and one line telling the run to read that session if it needs context.
-- `--session <id>` wakes another conversation: the agent, the visibility and the post target come from that session. From inside a session it is refused unless both sessions run as the same roster agent.
-- Outside a session pass `--session`, or `--agent-id` (with `--slack-integration` and `--slack-channel` to post the result). Inside one, the same flags override what the session provides; an `--agent-id` other than the session's needs `--fresh`.
-- Limits, checked by the CLI: 2 minutes to 30 days ahead, a note of up to 500 characters, 10 pending follow-ups per agent. For an agent's own key the server enforces them too, and adds one: 20 follow-ups set per agent in 24 hours, counting ones that already ran, so a follow-up's run cannot keep setting the next one. Both answer `409` with what to do.
-- `followup list` returns `{"followups": [...], "count": n}`: the pending ones of the current session's agent (`--agent-id` picks another, `--all` adds the ones that ran). `followup cancel <id>` deletes one, and refuses a schedule that is not a follow-up.
-- A person's key needs `sessions:write`. A roster agent's own session key does not have that scope; the server lets it set a follow-up anyway while the agent is Proactive, under tighter rules: the follow-up has to wake a conversation of the same agent (`--fresh` is refused), and the server takes who the run is for, who may see it and where it posts from that conversation, ignoring what the request says. The same key can cancel a follow-up it set. An agent that is not Proactive gets `403`.
+- Inside a session `RUNTM_SESSION_ID` is the conversation the command runs in. The server wakes that conversation with the prompt as its next turn, and the reply goes in its own thread.
+- `--name` is optional with `--run-at`: a one-time run is named after the first line of its prompt, cut to 60 characters.
+- When the session has ended by then, the server starts a new run instead. Its prompt ends with the id of that session and how to read it, and its result goes to the schedule's post target.
+- From a roster agent's own session key, a follow-up is all `scheduled-agents create` can make, and only while the agent is Proactive. It has to wake a conversation of the same agent. The server takes who the run is for, who may see it and where it posts from that conversation, ignoring what the request says: a Slack conversation gets its channel or DM, an email conversation an email from its inbox to its sender, anything else stays on the run.
+- Limits for an agent's own key, enforced by the server: 30 days ahead, 10 pending per agent, and 20 set per agent in 24 hours, counting ones that already ran, so a follow-up's run cannot keep setting the next one. Each answers `409` with what to do.
+- `scheduled-agents delete <id> --yes` from an agent's own key cancels a follow-up it set: the schedule is switched off and kept, so it still counts toward the day's 20.
+- Scopes: writes need `schedules:write` (`sessions:write` still passes). A roster agent's own session key has `schedules:write` while the agent is Proactive, and on that key it reaches only the above and re-timing the agent's check-in. An agent that is not Proactive gets `403`.
 
 ## An agent's earlier runs
 
-`session search --roster-agent <agent_id>` (repeatable) returns the sessions that ran as that roster agent. `--agent` is the coding harness, a different filter. Inside a session `--mine` resolves the current session's roster agent from `RUNTM_SESSION_ID`.
+`session search --roster-agent <agent_id>` (repeatable) returns the sessions that ran as that roster agent. `--agent` is the coding harness, a different filter. A Proactive agent's instructions carry its own id, so there is no flag that means "mine".
 
 ```bash
-runtm-api session search --mine --team-mode --include-own --limit 10
+runtm-api session search --roster-agent <agent_id> --team-mode --include-own --limit 10
 runtm-api session history <session_id>
 ```
 
-Without `--team-mode` only the key owner's sessions match. `--team-mode --include-own` returns team-shared sessions plus the owner's private ones, which is every run of the agent the key can see.
+Without `--team-mode` only the key owner's sessions match. `--team-mode --include-own` returns team-shared sessions plus the owner's private ones, which is every run of the agent the key can see. A Proactive agent's daily check-ins are left out of search and list results.
 
 ## Subcommand discovery
 
 ```bash
 runtm-api --help
-runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, followup, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers
+runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers
 runtm-api session deploy --help
 runtm-api template fix-session --help
 ```

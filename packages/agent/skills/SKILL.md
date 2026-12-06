@@ -81,27 +81,29 @@ Create the template, attach skills and MCP servers, verify with `template get`, 
 
 ## Follow up later
 
-When something needs another look (a deploy to check in two hours, a reply to chase on Friday), set a follow-up instead of waiting or polling. Inside a session it needs nothing else: at that time this conversation is woken with the note as its next turn, and the reply goes where the conversation is, in its own thread.
+When something needs another look (a deploy to check in two hours, a reply to chase on Friday), schedule it instead of waiting or polling. A follow-up is a schedule that runs once and wakes a conversation: at that time the conversation gets the prompt as its next turn, and the reply goes where the conversation is, in its own thread. Inside a session, `RUNTM_SESSION_ID` is the conversation you are in.
 
 ```bash
-runtm-api followup --at 2h --note "Check that the deploy held and say so in one line"   # RFC3339, or 30m / 2h / 3d from now
-runtm-api followup --at 1d --session <session_id> --note "Tell them the fix shipped"    # wake another conversation of yours
-runtm-api followup list                                                                    # the ones still to run
-runtm-api followup cancel <id>
+runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Check that the deploy held and say so in one line"   # --run-at: RFC3339, or 30m / 2h / 3d from now
+runtm-api scheduled-agents create --run-at 1d --resume-session <session_id> \
+  --prompt "Tell them the fix shipped"                            # wake another conversation of yours
+runtm-api scheduled-agents list                                    # the ones still to run
+runtm-api scheduled-agents delete <id> --yes                       # cancel one
 ```
 
-If the session has ended by then, a new run starts instead. It gets the note and the session's id, nothing else, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise only in Runs (`posts_to` in the output says which). So write the note for someone who was not in this conversation. `--fresh` asks for the new run from the start (a person's key only: from inside an agent's own session a follow-up always wakes a conversation); `--session` reaches only conversations of the same roster agent. Limits: 2 minutes to 30 days ahead, 500 characters, 10 pending per agent. For a one-time run with its own prompt or post target, use `scheduled-agents create --run-at <time>`. If `followup` answers `403`, this agent is not Proactive and cannot set follow-ups: say so, do not retry. `409` means a limit was reached (10 pending, or 20 set in a day): cancel one you no longer need, or tell the person.
+A one-time run is named after its prompt unless you pass `--name`. If the session has ended by then, a new run starts instead with the prompt and the session's id, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise it stays on the run. So write the prompt for someone who was not in this conversation. From an agent's own session key this works while the agent is Proactive, for conversations of the same roster agent only, and the server decides who the run is for, who can see it and where it posts. Limits: 30 days ahead, 10 pending per agent. `403` means this agent is not Proactive and cannot schedule: say so, do not retry. `409` means a limit was reached (10 pending, or 20 set in a day):
 
 ## Find your earlier runs
 
-A run does not remember the others. Before repeating work, or when someone refers to something you did, read your own earlier runs:
+A run does not remember the others. Before repeating work, or when someone refers to something you did, read your own earlier runs by your roster agent id:
 
 ```bash
-runtm-api session search --mine --team-mode --include-own --limit 10   # runs of this session's roster agent that this key can see
-runtm-api session history <session_id>                                 # what one of them was asked and answered
+runtm-api session search --roster-agent <agent_id> --team-mode --include-own --limit 10   # that agent's runs this key can see
+runtm-api session history <session_id>                                                    # what one of them was asked and answered
 ```
 
-`--mine` is the roster agent of the current session; `-q <text>` and `--created-after <date>` narrow it. Outside a session use `--roster-agent <agent_id>`.
+`-q <text>` and `--created-after <date>` narrow it. A Proactive agent's instructions carry its id.
 
 ## Proactive and memory
 
@@ -137,6 +139,6 @@ Inside a session, a missing scope is final. The injected key never carries `inte
 
 `runtm-api <area> --help` lists subcommands; nested trees exist (`session deploy --help`, `template guardrails --help`).
 
-`auth`, `session`, `template`, `agents` (roster; `--type slack|github|linear|email` for triggers), `scheduled-agents`, `followup`, `skills`, `mcp`, `tools`, `guardrails` (`rules|hooks|network` content plus `limits|allowlist` settings), `secrets`, `instructions`, `providers` (LLM keys), `groups`, `deployments`, `github`, `activity`, `docs`.
+`auth`, `session`, `template`, `agents` (roster; `--type slack|github|linear|email` for triggers), `scheduled-agents`, `skills`, `mcp`, `tools`, `guardrails` (`rules|hooks|network` content plus `limits|allowlist` settings), `secrets`, `instructions`, `providers` (LLM keys), `groups`, `deployments`, `github`, `activity`, `docs`.
 
 The full command table with flags is `cloud-api/agent-cli.md`.

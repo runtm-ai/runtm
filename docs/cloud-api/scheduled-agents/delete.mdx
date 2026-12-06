@@ -6,7 +6,7 @@ description: "Permanently delete a scheduled agent and its schedule"
 
 Deletes the agent and best-effort removes its Cloud Scheduler job, returning `204`. To pause a schedule while keeping its configuration, use [Update](/cloud-api/scheduled-agents/update) with `"enabled": false` instead.
 
-**Required scope:** `sessions:write` and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
 
 ## Path Parameters
 

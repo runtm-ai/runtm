@@ -8,7 +8,7 @@ Creates a scheduled agent. When `enabled` is true the scheduler job is created a
 
 The recommended order is to create with `"enabled": false`, prove the configuration with [Run Now](/cloud-api/scheduled-agents/run), then enable. A run-now executes the identical code path the cron tick takes, so a bad template or missing Slack target fails in front of you instead of silently at the scheduled hour.
 
-**Required scope:** `sessions:write` and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
 
 ## Request Body
 

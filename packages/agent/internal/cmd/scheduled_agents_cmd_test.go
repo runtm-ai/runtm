@@ -351,6 +351,69 @@ func TestCreateWithRunAtNeedsNoCron(t *testing.T) {
 	}
 }
 
+// A follow-up is not its own command: it is a schedule that runs once and wakes
+// a conversation. An agent sets one for the conversation it is in with
+// --resume-session "$RUNTM_SESSION_ID", and needs no name for it.
+func TestAFollowUpIsAOneTimeScheduleThatWakesASession(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls, body := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--run-at", "2h", "--resume-session", "ses-1",
+		"--prompt", "Check that the deploy held\nand say so in one line"})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(*calls) != 1 || (*calls)[0] != "POST /v1/scheduled-agents" {
+		t.Fatalf("calls = %v, want one POST", *calls)
+	}
+	want := map[string]any{
+		"name":              "Check that the deploy held",
+		"prompt":            "Check that the deploy held\nand say so in one line",
+		"run_once":          true,
+		"run_at":            "2026-07-01T14:00:00Z",
+		"cron":              "0 14 1 7 *",
+		"resume_session_id": "ses-1",
+	}
+	if fmt.Sprint(*body) != fmt.Sprint(want) {
+		t.Errorf("body = %v\nwant   %v", *body, want)
+	}
+}
+
+func TestAOneTimeScheduleIsNamedAfterItsPromptCutToSixtyCharacters(t *testing.T) {
+	long := strings.Repeat("Ask whether the invoice went out. ", 4)
+	if got := promptName(long); got != "Ask whether the invoice went out. Ask whether the invoice we" {
+		t.Errorf("name = %q", got)
+	}
+	if got := promptName("  \n\nSecond line is the first with text  \nthird"); got != "Second line is the first with text" {
+		t.Errorf("name = %q", got)
+	}
+}
+
+// A schedule that repeats is something people look for by name, so it still
+// needs one.
+func TestARepeatingScheduleStillNeedsAName(t *testing.T) {
+	rt, calls, _ := scheduleRuntime(t)
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--cron", "0 18 * * 1", "--prompt", "go"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "--name") {
+		t.Errorf("err = %v, want one naming --name", err)
+	}
+	if len(*calls) != 0 {
+		t.Errorf("calls = %v, want none", *calls)
+	}
+}
+
+func TestThereIsNoFollowupCommand(t *testing.T) {
+	root := NewRootCommand()
+	for _, name := range []string{"followup", "follow-up", "followups"} {
+		if found, _, err := root.Find([]string{name}); err == nil && found != root {
+			t.Errorf("%q should not be a command: a follow-up is `scheduled-agents create --run-at ... --resume-session ...`", name)
+		}
+	}
+}
+
 func TestCreateNeedsCronOrRunAt(t *testing.T) {
 	rt, calls, _ := scheduleRuntime(t)
 	cmd := NewScheduledAgentsCommand(rt)
