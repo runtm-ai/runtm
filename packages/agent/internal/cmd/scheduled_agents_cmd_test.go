@@ -423,6 +423,56 @@ func TestAServerThatCannotWakeAConversationSchedulesNothing(t *testing.T) {
 	}
 }
 
+// If the schedule cannot be taken back it is still there, and will start a new
+// run at its time: saying "nothing was scheduled" would be untrue. The error
+// names it and how to remove it.
+func TestAScheduleThatCouldNotBeTakenBackIsNamed(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, _ := shareRuntime(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, `{"detail":"boom"}`)
+			return
+		}
+		fmt.Fprint(w, `{"id":"sched-1"}`)
+	})
+	t.Setenv("RUNTM_ORG_ID", "org_test")
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--run-at", "2h", "--resume-session", "ses-1", "--prompt", "Check the deploy"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	err := cmd.Execute()
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	for _, want := range []string{"sched-1", "start a NEW run", "scheduled-agents delete sched-1 --yes"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v\nwant it to contain %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "nothing was scheduled") {
+		t.Errorf("err = %v, must not say nothing was scheduled", err)
+	}
+}
+
+// The server answers with the id in its own form (lower case, hyphenated). An
+// id typed in another form is the same conversation, not an older server.
+func TestTheSameSessionIDInAnotherFormIsNotAnOlderServer(t *testing.T) {
+	fixClock(t, "2026-07-01T12:00:00Z")
+	rt, calls := shareRuntime(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"id":"sched-1","resume_session_id":"0a617ff3-9255-47df-8a3d-44273d9c6644"}`)
+	})
+	_ = calls
+	t.Setenv("RUNTM_ORG_ID", "org_test")
+	cmd := NewScheduledAgentsCommand(rt)
+	cmd.SetArgs([]string{"create", "--run-at", "2h", "--resume-session", "0A617FF3925547DF8A3D44273D9C6644", "--prompt", "Check the deploy"})
+	cmd.SilenceUsage, cmd.SilenceErrors = true, true
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+}
+
 func TestUpdatingToWakeAConversationOnAnOlderServerSaysItDidNotTake(t *testing.T) {
 	rt, calls, _ := wakingRuntime(t, false)
 	cmd := NewScheduledAgentsCommand(rt)

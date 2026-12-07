@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/runtm-ai/runtm/packages/agent/internal/client"
@@ -475,6 +476,11 @@ With --type, edits the trigger integration:
 					return err
 				}
 				resp, err := c.PatchJSON(rosterItemPath(args[0]), body)
+				if err == nil {
+					if flags := ignoredByAnOlderServer(resp, body); len(flags) > 0 {
+						return fmt.Errorf("this Runtime server ignored %s (it is older than this CLI and has no Proactive agents yet), so that was not saved. Anything else in this command was", strings.Join(flags, " and "))
+					}
+				}
 				return runJSON(rt, resp, err)
 			}
 
@@ -984,4 +990,30 @@ func writeGitHubManifestPage(name, createURL string, manifest json.RawMessage) (
 		return "", err
 	}
 	return f.Name(), nil
+}
+
+// ignoredByAnOlderServer names the Proactive flags a server took no notice of.
+//
+// Every sandbox updates this CLI on its own, so it can be newer than the server
+// it talks to. A server from before Proactive agents drops the fields it does
+// not know and answers 200 with an agent that has neither: without this check
+// the command would report a switch or a memory that was never saved.
+func ignoredByAnOlderServer(resp []byte, body map[string]any) []string {
+	var answer map[string]json.RawMessage
+	if err := json.Unmarshal(resp, &answer); err != nil {
+		return nil
+	}
+	var flags []string
+	for _, field := range []struct{ key, flag string }{
+		{"proactive", "--proactive"},
+		{"memory", "--memory-file"},
+	} {
+		if _, sent := body[field.key]; !sent {
+			continue
+		}
+		if _, known := answer[field.key]; !known {
+			flags = append(flags, field.flag)
+		}
+	}
+	return flags
 }

@@ -352,8 +352,11 @@ result to a channel. Requires admin or owner role.`,
 			if err == nil {
 				if id, woken := wakesItsConversation(resp, body); !woken {
 					// Take it back: saved as it is, it would start a new run.
-					if id != "" {
-						_, _ = c.Delete(scheduledAgentPath(id))
+					if id == "" {
+						return errCannotWake("the schedule it saved instead could not be identified. Check: runtm-api scheduled-agents list")
+					}
+					if _, delErr := c.Delete(scheduledAgentPath(id)); delErr != nil {
+						return errCannotWake(fmt.Sprintf("schedule %s was saved instead and could not be removed (%v): it will start a NEW run at its time. Remove it: runtm-api scheduled-agents delete %s --yes", id, delErr, id))
 					}
 					return errCannotWake("nothing was scheduled")
 				}
@@ -386,7 +389,16 @@ func wakesItsConversation(resp []byte, body map[string]any) (id string, woken bo
 	if err := json.Unmarshal(resp, &saved); err != nil {
 		return "", false
 	}
-	return saved.ID, saved.ResumeSessionID == want
+	return saved.ID, sameID(saved.ResumeSessionID, want)
+}
+
+// sameID compares two ids whatever form they were typed in: the server answers
+// in its own (lower case, hyphenated).
+func sameID(a, b string) bool {
+	form := func(id string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", ""))
+	}
+	return form(a) != "" && form(a) == form(b)
 }
 
 func errCannotWake(outcome string) error {

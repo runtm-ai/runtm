@@ -91,12 +91,23 @@ func TestAgentsUpdateAccessGrant(t *testing.T) {
 // agentsUpdate runs `agents update <argv>` against a fake API and returns the
 // requests made ("METHOD path"), the PATCH body, and the command's error.
 func agentsUpdate(t *testing.T, argv ...string) (calls []string, body map[string]any, err error) {
+	return agentsUpdateOn(t, true, argv...)
+}
+
+// agentsUpdateOn runs `agents update` against a server that knows the Proactive
+// fields (it answers with the agent, those fields included) or one from before
+// them (it ignores them and answers without).
+func agentsUpdateOn(t *testing.T, knowsProactive bool, argv ...string) (calls []string, body map[string]any, err error) {
 	t.Helper()
 	rt, _ := shareRuntime(t, func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+strings.TrimPrefix(r.URL.Path, "/cloud"))
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{}`)
+		answer := map[string]any{"id": "ag-1", "name": "Nebula"}
+		if knowsProactive {
+			answer["proactive"], answer["memory"] = body["proactive"], body["memory"]
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 	})
 	t.Setenv("RUNTM_ORG_ID", "org_test")
 	cmd := NewAgentsCommand(rt)
@@ -146,6 +157,34 @@ func TestAgentsUpdateProactiveAndMemory(t *testing.T) {
 				t.Errorf("body = %v\nwant   %v", body, tc.want)
 			}
 		})
+	}
+}
+
+// Every sandbox updates this CLI on its own, so it can be newer than the server.
+// A server from before Proactive ignores these fields and answers 200: the
+// command must not report a switch or a memory that was never saved.
+func TestAnOlderServerThatIgnoredProactiveOrMemoryIsNotReportedAsSaved(t *testing.T) {
+	cases := []struct {
+		name string
+		argv []string
+		want string
+	}{
+		{"--proactive", []string{"--proactive"}, "--proactive"},
+		{"--no-proactive", []string{"--no-proactive"}, "--proactive"},
+		{"--memory-file", []string{"--memory-file", memoryFile(t, "## Pinned\n")}, "--memory-file"},
+		{"--clear-memory", []string{"--clear-memory"}, "--memory-file"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := agentsUpdateOn(t, false, append([]string{"ag-1"}, tc.argv...)...)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "older than this CLI") {
+				t.Fatalf("err = %v, want one naming %s and an older server", err, tc.want)
+			}
+		})
+	}
+	// Fields the older server knows are saved as before.
+	if _, _, err := agentsUpdateOn(t, false, "ag-1", "--description", "Chases invoices"); err != nil {
+		t.Fatalf("a field the server knows: %v", err)
 	}
 }
 
