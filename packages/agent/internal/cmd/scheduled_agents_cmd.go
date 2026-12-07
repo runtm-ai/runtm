@@ -1,8 +1,13 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -17,10 +22,15 @@ import (
 //
 //	GET    ""                sessions:read    (list)
 //	GET    "/{id}"           sessions:read    (get)
-//	POST   ""                sessions:write   (create, admin)
-//	PATCH  "/{id}"           sessions:write   (update, admin)
-//	POST   "/{id}:run"       sessions:write   (run now, admin)
-//	DELETE "/{id}"           sessions:write   (delete, admin)
+//	POST   ""                schedules:write  (create, admin)
+//	PATCH  "/{id}"           schedules:write  (update, admin)
+//	POST   "/{id}:run"       sessions:write   (run now, admin: it starts a session)
+//	DELETE "/{id}"           schedules:write  (delete, admin)
+//
+// sessions:write still passes where schedules:write is asked for. A roster
+// agent's own session key has schedules:write; on that key it reaches only a
+// one-time schedule that wakes one of the agent's conversations (a follow-up),
+// cancelling one, and re-timing a Proactive agent's check-in.
 //
 // `run-now` exists so a schedule can be validated on demand: it executes the
 // identical path the cron tick takes, so a bad template or missing Slack
@@ -62,6 +72,9 @@ See https://docs.runtm.com/cloud-api/scheduled-agents for the full schemas.`,
 	)
 	return cmd
 }
+
+// timeNow is the clock relative times resolve from; tests pin it.
+var timeNow = time.Now
 
 const scheduledAgentsPath = "/v1/scheduled-agents"
 
@@ -124,11 +137,17 @@ type scheduledAgentFlags struct {
 	disabled         bool
 	slackIntegration string
 	slackChannel     string
+	runAt            string
+	visibility       string
+	resumeSession    string
 }
 
 func (f *scheduledAgentFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.name, "name", "", "Display name")
 	cmd.Flags().StringVar(&f.cron, "cron", "", "5-field UTC cron, e.g. '0 18 * * 1' (Mondays 11am PT in winter)")
+	cmd.Flags().StringVar(&f.runAt, "run-at", "", "Run once at this time instead of on a cron: RFC3339 ('2026-07-04T16:30:00Z') or from now ('30m', '2h', '3d')")
+	cmd.Flags().StringVar(&f.visibility, "visibility", "", "Who sees the sessions each run launches: private (the owner, the default) or team")
+	cmd.Flags().StringVar(&f.resumeSession, "resume-session", "", "Session id of a conversation of the same roster agent to wake with the prompt, instead of starting a new session; a new one starts when that session has ended")
 	cmd.Flags().StringVar(&f.prompt, "prompt", "", "Prompt run on every tick")
 	cmd.Flags().StringVar(&f.template, "template", "", "Org template id the session launches from")
 	cmd.Flags().StringVar(&f.agent, "agent", "", "Coding agent (claude-code, codex, …)")
@@ -193,7 +212,65 @@ func (f *scheduledAgentFlags) body(cmd *cobra.Command, onlyChanged bool) (map[st
 		body["slack_integration_id"] = f.slackIntegration
 		body["slack_channel_id"] = f.slackChannel
 	}
+	if cmd.Flags().Changed("run-at") {
+		if cmd.Flags().Changed("cron") {
+			return nil, fmt.Errorf("--cron and --run-at are mutually exclusive: --run-at runs once, --cron repeats")
+		}
+		at, err := parseWhen(f.runAt, timeNow())
+		if err != nil {
+			return nil, fmt.Errorf("--run-at: %w", err)
+		}
+		for key, value := range oneTimeFields(at) {
+			body[key] = value
+		}
+	}
+	if cmd.Flags().Changed("visibility") {
+		if f.visibility != "private" && f.visibility != "team" {
+			return nil, fmt.Errorf("--visibility must be private or team")
+		}
+		body["visibility"] = f.visibility
+	}
+	if cmd.Flags().Changed("resume-session") {
+		if f.resumeSession == "" {
+			return nil, fmt.Errorf("--resume-session needs a session id")
+		}
+		body["resume_session_id"] = f.resumeSession
+	}
 	return body, nil
+}
+
+// parseWhen reads a point in time: RFC3339, or a whole number of minutes,
+// hours or days from now ("30m", "2h", "3d").
+func parseWhen(s string, now time.Time) (time.Time, error) {
+	s = strings.TrimSpace(s)
+	if at, err := time.Parse(time.RFC3339, s); err == nil {
+		return at.UTC(), nil
+	}
+	if len(s) > 1 {
+		unit := map[byte]time.Duration{'m': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}[s[len(s)-1]]
+		n, err := strconv.Atoi(s[:len(s)-1])
+		// The upper bound keeps the multiplication from overflowing.
+		if unit > 0 && err == nil && n > 0 && time.Duration(n) <= math.MaxInt64/unit {
+			return now.Add(time.Duration(n) * unit).UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%q is not a time: use RFC3339 (2026-07-04T16:30:00Z) or a time from now (30m, 2h, 3d)", s)
+}
+
+// oneTimeFields is what makes a schedule run once, at `at`. The API still
+// requires a cron, so it is pinned to that UTC minute ("m h D M *"), the same
+// one the server derives from run_at. A schedule fires at the start of a
+// minute, so a time inside one is rounded up: it never runs sooner than asked.
+func oneTimeFields(at time.Time) map[string]any {
+	at = at.UTC()
+	if minute := at.Truncate(time.Minute); !minute.Equal(at) {
+		at = minute.Add(time.Minute)
+	}
+	return map[string]any{
+		"run_once": true,
+		"run_at":   at.Format(time.RFC3339),
+		"cron":     fmt.Sprintf("%d %d %d %d *", at.Minute(), at.Hour(), at.Day(), int(at.Month())),
+	}
 }
 
 func newScheduledAgentCreate(rt *Runtime) *cobra.Command {
@@ -201,7 +278,9 @@ func newScheduledAgentCreate(rt *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a scheduled agent (POST /api/v1/scheduled-agents)",
-		Long: `Create a cron-driven agent. --name, --cron, and --prompt are required.
+		Long: `Create a cron-driven agent. --prompt and --cron (or --run-at) are required,
+and --name with --cron. A one-time run is named after its prompt unless
+--name says otherwise.
 
 Agents are created enabled unless you pass --disabled. The safer order is to
 create disabled, verify with 'run-now', then enable:
@@ -216,11 +295,43 @@ Pass --agent-id to run as a roster agent: each run launches with the agent's
 template, harness and instructions, and the model set on its triggers unless
 --model names one.
 
+Pass --run-at instead of --cron for a schedule that runs once and turns itself
+off: an RFC3339 time, or a time from now (30m, 2h, 3d). It runs at the start
+of that minute, UTC.
+
+  runtm-api scheduled-agents create --name launch-check --run-at 2h \
+    --agent-id <roster_agent_id> --prompt 'Check how the launch went'
+
+Pass --visibility team for runs every org member can see (default: private).
+
+Pass --resume-session with --agent-id to wake a conversation of that agent
+instead of starting a new session: the prompt arrives as its next turn and the
+reply goes in that conversation. A new session starts when it has ended.
+
+A follow-up is the two together: one run, later, in a conversation. Inside a
+session, RUNTM_SESSION_ID is the conversation you are in:
+
+  runtm-api scheduled-agents create --run-at 2h \
+    --resume-session "$RUNTM_SESSION_ID" \
+    --prompt 'Check that the deploy held and say so in one line'
+  runtm-api scheduled-agents list                # the ones still to run
+  runtm-api scheduled-agents delete <id> --yes   # cancel one
+
+From a roster agent's own session key that is all a follow-up needs: the
+server takes who it runs for, who can see it and where it posts from the
+conversation, and allows 10 pending, 30 days ahead.
+
 Pass --slack-integration and --slack-channel together to post each run's
 result to a channel. Requires admin or owner role.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if f.name == "" || f.cron == "" || f.prompt == "" {
-				return fmt.Errorf("--name, --cron, and --prompt are required")
+			if f.prompt == "" || (f.cron == "" && f.runAt == "") {
+				return fmt.Errorf("--prompt and --cron (or --run-at for a one-time run) are required")
+			}
+			if f.name == "" {
+				if f.runAt == "" {
+					return fmt.Errorf("--name is required with --cron: it is how a repeating schedule is found later")
+				}
+				f.name = promptName(f.prompt)
 			}
 			body, err := f.body(cmd, false)
 			if err != nil {
@@ -238,14 +349,74 @@ result to a channel. Requires admin or owner role.`,
 				return err
 			}
 			resp, err := c.PostJSON(scheduledAgentsPath, body)
+			if err == nil {
+				if id, woken := wakesItsConversation(resp, body); !woken {
+					// Take it back: saved as it is, it would start a new run.
+					if id == "" {
+						return errCannotWake("the schedule it saved instead could not be identified. Check: runtm-api scheduled-agents list")
+					}
+					if _, delErr := c.Delete(scheduledAgentPath(id)); delErr != nil {
+						return errCannotWake(fmt.Sprintf("schedule %s was saved instead and could not be removed (%v): it will start a NEW run at its time. Remove it: runtm-api scheduled-agents delete %s --yes", id, delErr, id))
+					}
+					return errCannotWake("nothing was scheduled")
+				}
+			}
 			return runJSON(rt, resp, err)
 		},
 	}
 	f.register(cmd)
-	_ = cmd.MarkFlagRequired("name")
-	_ = cmd.MarkFlagRequired("cron")
 	_ = cmd.MarkFlagRequired("prompt")
 	return cmd
+}
+
+// wakesItsConversation reports whether the server stored the conversation a
+// schedule was asked to wake, and the schedule's id. True when none was asked
+// for.
+//
+// Every sandbox updates this CLI on its own, so it can be newer than the
+// server it talks to. A server from before conversations could be woken
+// ignores resume_session_id and saves a schedule that starts a NEW run: a
+// reminder would never reach the conversation it was promised in.
+func wakesItsConversation(resp []byte, body map[string]any) (id string, woken bool) {
+	want, asked := body["resume_session_id"].(string)
+	if !asked {
+		return "", true
+	}
+	var saved struct {
+		ID              string `json:"id"`
+		ResumeSessionID string `json:"resume_session_id"`
+	}
+	if err := json.Unmarshal(resp, &saved); err != nil {
+		return "", false
+	}
+	return saved.ID, sameID(saved.ResumeSessionID, want)
+}
+
+// sameID compares two ids whatever form they were typed in: the server answers
+// in its own (lower case, hyphenated).
+func sameID(a, b string) bool {
+	form := func(id string) string {
+		return strings.ToLower(strings.ReplaceAll(strings.TrimSpace(id), "-", ""))
+	}
+	return form(a) != "" && form(a) == form(b)
+}
+
+func errCannotWake(outcome string) error {
+	return fmt.Errorf("this Runtime server did not accept --resume-session (it is older than this CLI and cannot wake a conversation yet), so %s. Tell the person you cannot come back to this conversation on your own yet", outcome)
+}
+
+// promptName names a one-time schedule after its prompt: the first line with
+// text, cut to 60 characters. One run needs no name of its own to be found.
+func promptName(prompt string) string {
+	for _, line := range strings.Split(prompt, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if runes := []rune(line); len(runes) > 60 {
+				line = string(runes[:60])
+			}
+			return line
+		}
+	}
+	return ""
 }
 
 func newScheduledAgentUpdate(rt *Runtime) *cobra.Command {
@@ -259,6 +430,7 @@ func newScheduledAgentUpdate(rt *Runtime) *cobra.Command {
   runtm-api scheduled-agents update <id> --cron '0 17 * * 1'   # DST shift
   runtm-api scheduled-agents update <id> --disabled            # stop the schedule
   runtm-api scheduled-agents update <id> --agent-id <roster_agent_id>
+  runtm-api scheduled-agents update <id> --run-at 3d           # run once, 3 days from now
 
 Requires admin or owner role.`,
 		Args: cobra.ExactArgs(1),
@@ -268,13 +440,18 @@ Requires admin or owner role.`,
 				return err
 			}
 			if len(body) == 0 {
-				return fmt.Errorf("pass at least one field to update (--name, --cron, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --slack-integration + --slack-channel)")
+				return fmt.Errorf("pass at least one field to update (--name, --cron, --run-at, --prompt, --template, --agent, --agent-id/--clear-agent-id, --model, --enabled/--disabled, --visibility, --resume-session, --slack-integration + --slack-channel)")
 			}
 			c, _, err := requireOrgClient(rt, "scheduled agents")
 			if err != nil {
 				return err
 			}
 			resp, err := c.PatchJSON(scheduledAgentPath(args[0]), body)
+			if err == nil {
+				if _, woken := wakesItsConversation(resp, body); !woken {
+					return errCannotWake("the schedule still starts a new run")
+				}
+			}
 			return runJSON(rt, resp, err)
 		},
 	}

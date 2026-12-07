@@ -8,7 +8,7 @@ Creates a scheduled agent. When `enabled` is true the scheduler job is created a
 
 The recommended order is to create with `"enabled": false`, prove the configuration with [Run Now](/cloud-api/scheduled-agents/run), then enable. A run-now executes the identical code path the cron tick takes, so a bad template or missing Slack target fails in front of you instead of silently at the scheduled hour.
 
-**Required scope:** `sessions:write` and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
 
 ## Request Body
 
@@ -17,7 +17,15 @@ The recommended order is to create with `"enabled": false`, prove the configurat
 </ParamField>
 
 <ParamField body="cron" type="string" required>
-  5-field cron expression, evaluated in UTC. There is no per-agent time zone: 11am Pacific is `0 18 * * *` during daylight time and `0 19 * * *` in winter.
+  5-field cron expression, evaluated in UTC. There is no per-agent time zone: 11am Pacific is `0 18 * * *` during daylight time and `0 19 * * *` in winter. Still required with `run_once`, where it is set from `run_at`.
+</ParamField>
+
+<ParamField body="run_once" type="boolean" default="false">
+  Run once at `run_at`, then turn off. `cron` is pinned to that UTC minute (`minute hour day month *`).
+</ParamField>
+
+<ParamField body="run_at" type="string">
+  When a one-time schedule runs, as an ISO 8601 time. Required with `run_once`. It runs at the start of that minute, and an enabled one must be at least a minute ahead and within a year.
 </ParamField>
 
 <ParamField body="prompt" type="string" required>
@@ -44,6 +52,14 @@ The recommended order is to create with `"enabled": false`, prove the configurat
   Whether the schedule is live immediately.
 </ParamField>
 
+<ParamField body="visibility" type="string" default="private">
+  Who sees the session each run launches: `private` (the owner) or `team` (every org member).
+</ParamField>
+
+<ParamField body="resume_session_id" type="string">
+  A session of the same roster agent (`agent_id`) to wake with the prompt instead of launching a new one. The reply goes in that conversation. When the session has ended, the run launches a new session as usual. CLI: `--resume-session`.
+</ParamField>
+
 <ParamField body="slack_integration_id" type="string">
   Slack integration posting each run's result. Must be set together with `slack_channel_id`.
 </ParamField>
@@ -61,6 +77,7 @@ The created [scheduled agent object](/cloud-api/scheduled-agents/overview#the-sc
 | Status | Cause |
 |--------|-------|
 | `400` | Slack integration and channel not set together |
+| `400` | `run_once` without `run_at`, or a `run_at` that has passed or is more than a year ahead |
 | `403` | Caller is not an org admin or owner |
 | `422` | `cron` is not a 5-field expression |
 | `503` | Cloud Scheduler is not configured in this environment; create with `"enabled": false` and drive with run-now |
@@ -84,6 +101,12 @@ curl -X POST "https://app.runtm.com/api/cloud/v1/scheduled-agents" \
 runtm-api scheduled-agents create --name weekly-outbound --disabled \
   --cron '0 18 * * 1' --template tmpl_abc123 \
   --prompt 'Build this weeks outbound lists and post them for approval'
+
+# Once, two hours from now. --run-at takes an RFC3339 time or 30m / 2h / 3d,
+# and sends run_once, run_at and the pinned cron for you.
+runtm-api scheduled-agents create --name launch-check --run-at 2h \
+  --agent-id <roster_agent_id> --visibility team \
+  --prompt 'Check how the launch went and post a short summary'
 ```
 </RequestExample>
 

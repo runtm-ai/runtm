@@ -80,7 +80,7 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api session list` | List sessions for the API key. |
 | `runtm-api session status <id>` | Get state + `last_prompt` polling fields. |
 | `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. |
-| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. |
+| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs. |
 | `runtm-api session exec <id> -- <cmd>` | Run one command in the sandbox. Add `--json` for `{stdout, stderr, exit_code}`. |
 | `runtm-api session connect <id>` | Attach an interactive PTY (needs a TTY on stdin). |
 | `runtm-api session grade <id>` | The run's evaluation verdict. |
@@ -100,6 +100,8 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api skills import\|discover\|resync\|lock\|unlock` | Skill lifecycle at org scale. |
 | `runtm-api scheduled-agents list` | Cron-driven agents, with `next_run_at`. |
 | `runtm-api scheduled-agents run-now <id>` | Fire one run immediately (works on disabled agents). |
+| `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. With `--resume-session <id>` it wakes that conversation: a follow-up. |
+| `runtm-api agents update <id> --proactive\|--memory-file <path>` | Turn a roster agent's daily check-in and memory on, and set that memory. |
 | `runtm-api groups usage <team_id>` | What an owning group owns. |
 | `runtm-api github installations\|repos\|add-repo` | GitHub App installations and repo access. |
 | `runtm-api deployments list\|get\|logs\|destroy` | The deployments sessions ship (alias: `deploy`). |
@@ -253,6 +255,7 @@ runtm-api session destroy "$SID"
 - `update` is a partial patch: only the flags you pass change. `--config '<json>'` merges into the trigger's config server-side, so a one-key patch never clobbers `triggers` or `channel_template_map`. `--model` is shorthand for `config.default_model`.
 - `--clear-template` sends an explicit null and clears the roster's default template, fanning out to every linked trigger. Omitting `--template` leaves it unchanged.
 - The rubric's version bumps on every edit, and every grade records the `criteria_version` that produced it.
+- `--proactive` turns on the agent's daily check-in and its memory; `--no-proactive` turns them off. `--memory-file <path>` sends the file as the agent's `memory` and refuses one over 8192 bytes; `--clear-memory` sends an empty string, which clears it. Roster only.
 - Email has no get-by-id route; `agents get <id> --type email` is resolved from the list.
 - Deleting a roster row while a trigger still references it is not durable: the trigger's lazy sync recreates the row. Delete or reassign triggers first.
 
@@ -278,6 +281,43 @@ Aliases: `scheduled-agents` also answers to `schedules` and `cron`; `run-now` al
 - The prompt decides the output shape. A prompt that ends "post the Block Kit JSON" pastes raw JSON into the channel; ask for a short plain-text summary when a person reads it.
 - Pause with `--disabled` rather than delete: the scheduler job goes away, the prompt, template and post target stay.
 - "It was supposed to run and nothing happened", in order: `get <id>` and check `enabled` and `next_run_at`; compare `last_run_at` with the expected time (unchanged means the tick never fired, updated means the failure is inside the run); `run-now` to reproduce, a `502` carries the reason; `session history <last_session_id>`.
+- `--run-at <time>` in place of `--cron` makes a schedule that runs once and then turns itself off. The time is RFC3339 (`2026-07-04T16:30:00Z`) or a time from now (`30m`, `2h`, `3d`). The CLI sends `run_once`, `run_at` in UTC, and the cron pinned to that minute; a time inside a minute is rounded up to the next one. `--cron` with `--run-at` is an error. `update <id> --run-at` moves it.
+- `--visibility team` makes each run visible to every org member. The default is `private`: only the schedule's owner sees the runs.
+- `--resume-session <session_id>` sends `resume_session_id`: each run wakes that conversation with the prompt instead of starting a new session, and a new session starts once it has ended. The session has to belong to the roster agent the schedule runs as.
+
+## Follow-ups
+
+A follow-up is how an agent comes back to a conversation later. It is not a command of its own: it is a scheduled agent that runs once (`--run-at`) and wakes a conversation (`--resume-session`).
+
+```bash
+runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Check that the deploy held and say so in one line"
+runtm-api scheduled-agents create --run-at 1d --resume-session <session_id> \
+  --prompt "Tell them the fix shipped"
+runtm-api scheduled-agents list
+runtm-api scheduled-agents delete <id> --yes
+```
+
+- Inside a session `RUNTM_SESSION_ID` is the conversation the command runs in. The server wakes that conversation with the prompt as its next turn, and the reply goes in its own thread.
+- `--name` is optional with `--run-at`: a one-time run is named after the first line of its prompt, cut to 60 characters.
+- When the session has ended by then, the server starts a new run instead. Its prompt ends with the id of that session and how to read it, and its result goes to the schedule's post target.
+- From a roster agent's own session key, a follow-up is all `scheduled-agents create` can make. Any roster agent can set one. It has to wake a conversation of the same agent. The server takes who the run is for, who may see it and where it posts from that conversation, ignoring what the request says: a Slack conversation gets its channel or DM, an email conversation an email from its inbox to its sender, anything else stays on the run.
+- Limits for an agent's own key, enforced by the server: 30 days ahead, 10 pending per agent, and 20 set per agent in 24 hours, counting ones that already ran, so a follow-up's run cannot keep setting the next one. Each answers `409` with what to do.
+- `scheduled-agents delete <id> --yes` from an agent's own key cancels a follow-up it set: the schedule is switched off and kept, so it still counts toward the day's 20.
+- The CLI can be newer than the server: every sandbox updates it on its own. A server that cannot wake a conversation yet ignores `resume_session_id` and would save a schedule that starts a new run. `create --resume-session` checks what was stored, deletes the schedule if the conversation is missing, and exits with an error saying nothing was scheduled.
+- Times: `--run-at` takes an offset (`2026-12-05T20:00:00-08:00`). A sandbox's clock is UTC; a Slack message carries `sender_local_time` and `sender_time_zone` so a time like "tonight" is read in the person's zone.
+- Scopes: writes need `schedules:write` (`sessions:write` still passes). A roster agent's own session key has `schedules:write`, and on that key it reaches only the above and, for a Proactive agent, re-timing its check-in. An admin who narrows an agent's access takes it away (`403`), except from a Proactive agent.
+
+## An agent's earlier runs
+
+`session search --roster-agent <agent_id>` (repeatable) returns the sessions that ran as that roster agent. `--agent` is the coding harness, a different filter. A Proactive agent's instructions carry its own id, so there is no flag that means "mine".
+
+```bash
+runtm-api session search --roster-agent <agent_id> --team-mode --include-own --limit 10
+runtm-api session history <session_id>
+```
+
+Without `--team-mode` only the key owner's sessions match. `--team-mode --include-own` returns team-shared sessions plus the owner's private ones, which is every run of the agent the key can see. A Proactive agent's daily check-ins are left out of search and list results.
 
 ## Subcommand discovery
 

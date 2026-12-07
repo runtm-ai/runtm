@@ -1,6 +1,6 @@
 ---
 name: runtm
-description: "Runtm (Runtime) Cloud, the platform where operations teams create and run AI agents, and its CLI runtm-api. Use for anything about runtm, runtime, runtm cloud, sessions, cloud sandboxes, templates, the agent roster, evaluation rubrics and scorecards, scheduled agents and cron, triggers (Slack, Linear, GitHub, Email, WhatsApp, SMS), skills, MCP servers, tool providers and integrations, guardrails, approvals, deployments, or when asked to build, create, or fix an agent (support agent, risk agent, underwriting agent). The method and every recipe live in the docs at https://docs.runtm.com/llms.txt; this file tells you how to read them and the few rules that fail silently."
+description: "Runtm (Runtime) Cloud, the platform where operations teams create and run AI agents, and its CLI runtm-api. Use for anything about runtm, runtime, runtm cloud, sessions, cloud sandboxes, templates, the agent roster, evaluation rubrics and scorecards, scheduled agents and cron, reminders and follow-ups (coming back to a conversation later), triggers (Slack, Linear, GitHub, Email, WhatsApp, SMS), skills, MCP servers, tool providers and integrations, guardrails, approvals, deployments, or when asked to build, create, or fix an agent (support agent, risk agent, underwriting agent). The method and every recipe live in the docs at https://docs.runtm.com/llms.txt; this file tells you how to read them and the few rules that fail silently."
 metadata:
   version: "0.12.0"
   repository: https://github.com/runtm-ai/runtm
@@ -78,6 +78,40 @@ Create the template, attach skills and MCP servers, verify with `template get`, 
 - **Approvals are runbook steps, not settings.** They appear on the session card and in `session approvals list`, never in Slack.
 - **Budget caps do not pause anything.** They flag on the scorecard and write an audit event.
 - **Subagents are ordinary agents.** Delegate with `session launch --agent-id <uuid>` (or `session create --agent-id`), plus a `PreToolUse` gate hook when a human has to see it first; pass `--approval-id` when the callee's caller edge demands an approval. The callee's caller list decides who may launch it — naming any caller closes it to everyone else — and chains cap at 3 hops. Build and prove each child alone before wiring the orchestrator; children never delegate.
+
+## Follow up later
+
+When something needs another look, or a person asks to be reminded (a deploy to check in two hours, "don't let me forget to register tonight"), schedule it. Nothing else brings you back: a reminder kept any other way is gone when this run ends. A follow-up is a schedule that runs once and wakes a conversation: at that time the conversation gets the prompt as its next turn, and you reply where the conversation is, in its own thread. Inside a session, `RUNTM_SESSION_ID` is the conversation you are in.
+
+```bash
+runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Check that the deploy held and say so in one line"   # --run-at: 30m / 2h / 3d from now
+runtm-api scheduled-agents create --run-at "2026-12-05T20:00:00-08:00" --resume-session "$RUNTM_SESSION_ID" \
+  --prompt "Remind Carlos to register for the 10k"               # or a time, with the person's UTC offset
+runtm-api scheduled-agents list                                    # the ones still to run
+runtm-api scheduled-agents delete <id> --yes                       # cancel one
+```
+
+**Times.** This computer's clock is UTC. Read a time in the person's zone, not yours: a Slack message carries `sender_local_time` and `sender_time_zone` under it. When they give no exact time ("tonight", "tomorrow morning", "before it closes"), pick a sensible one, say which, and do not ask.
+
+A one-time run is named after its prompt unless you pass `--name`. If the session has ended by then, a new run starts instead with the prompt and the session's id, and posts a new message: the same Slack channel or DM, an email to the sender of an email conversation, otherwise it stays on the run. So write the prompt for someone who was not in this conversation.
+
+Any roster agent can do this from its own session key, for conversations of the same agent; the server decides who the run is for, who can see it and where it posts. Limits: 30 days ahead, 10 pending per agent, 20 set in a day. If it fails, say so plainly and do not retry: `403` means this agent may not schedule (it is disabled, or an admin narrowed its access); `409` means a limit was reached; "did not accept --resume-session" means this Runtime server cannot wake a conversation yet. In each case tell the person you cannot come back to this on your own.
+
+## Find your earlier runs
+
+A run does not remember the others. Before repeating work, or when someone refers to something you did, read your own earlier runs by your roster agent id:
+
+```bash
+runtm-api session search --roster-agent <agent_id> --team-mode --include-own --limit 10   # that agent's runs this key can see
+runtm-api session history <session_id>                                                    # what one of them was asked and answered
+```
+
+`-q <text>` and `--created-after <date>` narrow it. A Proactive agent's instructions carry its id.
+
+## Proactive and memory
+
+`agents update <id> --proactive` gives a roster agent a daily check-in and a memory it is shown in every run; `--no-proactive` turns that off. `--memory-file <path>` sets the memory from a Markdown file of at most 8192 bytes, and `--clear-memory` empties it. All four need `integrations:write`, which the key injected into a session does not carry: they are for a person's key.
 
 ## Auth and org context
 
