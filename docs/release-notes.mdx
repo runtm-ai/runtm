@@ -6,6 +6,28 @@ rss: true
 
 Every entry below is live in production. The date is when it became available, in Pacific Time. Setup notes say what an admin needs to do before people can use it.
 
+<Update label="Nov 29, 2026" tags={["Agents", "Models"]}>
+  ## Pick the model, and every coding agent gets the same guardrails
+
+  Agent settings and **New Session** now start with the model, grouped as Anthropic, OpenAI and Other. Runtime picks the coding agent that runs it: Claude Code, Codex or OpenCode. You can still choose the coding agent yourself, and switching it keeps the model. Models your organization can't run are greyed out. Org skills now reach all three coding agents.
+
+  Masking, allowlist rules, approvals and org hooks now run on Claude Code, Codex and OpenCode alike. Model keys reach the agent only when it launches, and the agent can read its settings but not change them. The **CLI** tab is a terminal view of the same conversation as the chat.
+
+  OpenCode runs on the model providers your organization connected. A Gemini API key on its own is enough. Google Vertex AI is one connection for the whole organization, with a project, a region and a service account, and it can serve Claude, Gemini and GLM models. The **Other** tab takes any OpenAI-compatible gateway.
+
+  **Setup:** an admin connects each model provider once in **Integrations → Model providers**. With no provider connected, OpenCode asks you to connect one. Agents and triggers that already exist keep their coding agent and model. [Learn more](/concepts/coding-agents)
+</Update>
+
+<Update label="Nov 19, 2026" tags={["Guardrails", "Approvals"]}>
+  ## Approval hooks and an Approvals inbox
+
+  Pick a step that needs a person, like a production deploy. In **Guardrails → Hooks**, add a hook of type **Approval**: before a matching tool call, the agent stops until someone approves that exact call. Choose who approves with a group or a role. Each approval covers one call, once. A request that names nobody goes to the agent's group, and then to org admins and owners.
+
+  **Guardrails → Approvals** works like a pull request inbox. **For me** lists what waits on you, who asked and which run. **Requested by me** shows who you're waiting on, with **Remind**. The people asked get an email, and the Runs page shows how many approvals are waiting on you. Since November 23, a scheduled run that stops for an approval posts the request with **Approve** and **Reject** in its Slack channel, and replies in that thread run once someone decides.
+
+  **Setup:** add the hook in **Guardrails → Hooks**. It applies to runs started after the computer rebuilds, and since November 25 it works on Claude Code, Codex and OpenCode. An Approval hook is a checkpoint the agent is told to respect, so pair it with allowlist deny rules for anything that must never run. [Learn more](/build/guardrails-and-approvals)
+</Update>
+
 <Update label="Nov 7, 2026" tags={["Agents", "Evals"]}>
   ## Evals you can check: graded check by check, on your own key
 
