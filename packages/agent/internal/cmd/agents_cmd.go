@@ -395,8 +395,10 @@ func rosterBody(cmd *cobra.Command, name, description, instructions, avatarJSON,
 	return body, nil
 }
 
-// maxAgentMemoryBytes is the API's cap on a roster agent's memory.
-const maxAgentMemoryBytes = 8192
+// maxAgentMemoryBytes is the API's cap on a roster agent's memory: 16384
+// characters, about 4,000 tokens. Bytes are never fewer than characters, so a
+// file this accepts fits.
+const maxAgentMemoryBytes = 16384
 
 // readAgentMemory reads a roster agent's memory from a file. An oversized
 // file is refused rather than cut: which part to drop is the writer's call.
@@ -448,7 +450,7 @@ every linked trigger.
   runtm-api agents update <id> --economics '{"budget":{"monthly_usd_cap":50}}'
   runtm-api agents update <id> --access-grant '{"scopes":["sessions:read"],"allowed_templates":["gtm-machine"]}'
   runtm-api agents update <id> --proactive                  # a daily check-in and a memory; --no-proactive turns it off
-  runtm-api agents update <id> --memory-file ./MEMORY.md    # what it remembers between runs (at most 8192 bytes); --clear-memory empties it
+  runtm-api agents update <id> --memory-file ./MEMORY.md    # what it remembers between runs (at most 16384 bytes); --clear-memory empties it
 
 With --type, edits the trigger integration:
 
@@ -562,7 +564,7 @@ With --type, edits the trigger integration:
 	cmd.Flags().String("access-grant", "", accessGrantHelp)
 	cmd.Flags().Bool("proactive", false, "Roster: turn Proactive on: a daily check-in, a brief in every run, and a memory")
 	cmd.Flags().Bool("no-proactive", false, "Roster: turn Proactive off (its daily check-in is switched off)")
-	cmd.Flags().String("memory-file", "", "Roster: file holding the agent's memory, as Markdown (at most 8192 bytes)")
+	cmd.Flags().String("memory-file", "", "Roster: file holding the agent's memory, as Markdown (at most 16384 bytes)")
 	cmd.Flags().Bool("clear-memory", false, "Roster: empty the agent's memory")
 	cmd.Flags().StringVar(&agent, "agent", "", "Default coding agent to launch (claude-code, codex, ...)")
 	cmd.Flags().StringVar(&template, "template", "", "Default org template for launched sessions")
