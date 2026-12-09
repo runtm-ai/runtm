@@ -197,7 +197,8 @@ func TestAgentsUpdateProactiveAndMemoryRefusals(t *testing.T) {
 		argv []string
 		want string
 	}{
-		{"an oversized file", []string{"--memory-file", memoryFile(t, oversized)}, "8192 bytes"},
+		// RUN-622: the API's cap went from 8192 to 16384 characters (about 4,000 tokens).
+		{"an oversized file", []string{"--memory-file", memoryFile(t, oversized)}, "16384 bytes"},
 		{"a missing file", []string{"--memory-file", filepath.Join(t.TempDir(), "nope.md")}, "--memory-file"},
 		{"a file that is not text", []string{"--memory-file", memoryFile(t, "\xff\xfe\x00binary")}, "UTF-8"},
 		{"--memory-file with --clear-memory", []string{"--memory-file", memoryFile(t, "m"), "--clear-memory"}, "mutually exclusive"},
