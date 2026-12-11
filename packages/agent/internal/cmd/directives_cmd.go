@@ -320,22 +320,58 @@ func newMcpCreate(rt *Runtime) *cobra.Command {
 		labels      []string
 	)
 	cmd := &cobra.Command{
-		Use:   "create",
-		Short: "Create an MCP server",
-		Long: `Create an MCP server.
+		Use:   "create [url | -- command args...]",
+		Short: "Create an MCP server from a URL or a command",
+		Long: `Create an MCP server. Pass a URL or a command; the transport, name and
+display name are filled in for you.
 
-stdio (default):
+Remote (http, or sse when the path ends in /sse):
+  runtm-api mcp create https://mcp.linear.app/mcp
+  runtm-api mcp create https://mcp.example.com/mcp --header "Authorization=Bearer xyz"
+
+Local command (stdio), after --:
+  runtm-api mcp create -- npx -y @modelcontextprotocol/server-filesystem /workspace
+  runtm-api mcp create --env TOKEN=abc -- uvx mcp-server-git
+
+The name comes from the URL host or the package ("linear", "filesystem").
+Override it with --name, and the transport with --transport.
+
+The explicit flags still work:
   runtm-api mcp create --name files --transport stdio \
     --command npx --arg -y --arg @scope/server --env TOKEN=abc
 
-http/sse:
-  runtm-api mcp create --name remote --transport http \
-    --url https://mcp.example.com --header "Authorization=Bearer xyz"
-
 Or pass the full content object with --content <json>.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 0 {
+				if cmd.Flags().Changed("command") || cmd.Flags().Changed("url") || cmd.Flags().Changed("arg") {
+					return fmt.Errorf("pass the server as an argument or with --url/--command, not both")
+				}
+				if cmd.ArgsLenAtDash() < 0 && len(args) == 1 && mcpLooksLikeURL(args[0]) {
+					serverURL = args[0]
+				} else if cmd.ArgsLenAtDash() == 0 {
+					command, mcpArgs = args[0], args[1:]
+				} else {
+					return fmt.Errorf("expected a URL (https://...) or a command after -- (runtm-api mcp create -- npx -y <package>)")
+				}
+			}
+			if !cmd.Flags().Changed("transport") {
+				transport = "stdio"
+				if serverURL != "" {
+					transport = mcpTransportForURL(serverURL)
+				}
+			}
+			if name == "" && contentJSON == "" {
+				if transport == "stdio" {
+					name = mcpNameFromCommand(command, mcpArgs)
+				} else {
+					name = mcpNameFromURL(serverURL)
+				}
+			}
 			if name == "" {
-				return fmt.Errorf("--name is required")
+				return fmt.Errorf("--name is required (pass a URL or command to fill it in)")
+			}
+			if displayName == "" && !cmd.Flags().Changed("name") {
+				displayName = mcpTitle(name)
 			}
 			content, err := resolveMcpContent(transport, command, mcpArgs, envs, serverURL, headers, contentJSON)
 			if err != nil {
@@ -367,10 +403,10 @@ Or pass the full content object with --content <json>.`,
 			return runJSON(rt, resp, err)
 		},
 	}
-	cmd.Flags().StringVar(&name, "name", "", "Unique MCP server name (required)")
+	cmd.Flags().StringVar(&name, "name", "", "Unique MCP server name (default: from the URL host or package)")
 	cmd.Flags().StringVar(&displayName, "display-name", "", "Human-readable name")
 	cmd.Flags().StringVar(&description, "description", "", "Short description")
-	cmd.Flags().StringVar(&transport, "transport", "stdio", "Transport: stdio, http, or sse")
+	cmd.Flags().StringVar(&transport, "transport", "stdio", "Transport: stdio, http, or sse (default: http/sse for a URL, else stdio)")
 	cmd.Flags().StringVar(&command, "command", "", "stdio: executable to launch")
 	cmd.Flags().StringArrayVar(&mcpArgs, "arg", nil, "stdio: command argument (repeatable, ordered)")
 	cmd.Flags().StringArrayVar(&envs, "env", nil, "stdio: environment var KEY=VALUE (repeatable)")
@@ -378,7 +414,6 @@ Or pass the full content object with --content <json>.`,
 	cmd.Flags().StringArrayVar(&headers, "header", nil, "http/sse: header KEY=VALUE (repeatable)")
 	cmd.Flags().StringVar(&contentJSON, "content", "", "Raw MCP content object as JSON (overrides the flags above)")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Label as KEY=VALUE (repeatable)")
-	_ = cmd.MarkFlagRequired("name")
 	return cmd
 }
 
