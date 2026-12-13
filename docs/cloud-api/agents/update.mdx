@@ -103,7 +103,7 @@ runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 \
 # Clear the default template (explicit null, fans out to triggers)
 runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 --clear-template
 
-# Turn Proactive on, and set its memory from a file (refused over 8192 bytes)
+# Turn Proactive on, and set its memory from a file (refused over 16384 bytes)
 runtm-api agents update a1b2c3d4-0000-0000-0000-000000000000 --proactive --memory-file ./MEMORY.md
 ```
 </RequestExample>

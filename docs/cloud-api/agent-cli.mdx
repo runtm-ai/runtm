@@ -255,7 +255,7 @@ runtm-api session destroy "$SID"
 - `update` is a partial patch: only the flags you pass change. `--config '<json>'` merges into the trigger's config server-side, so a one-key patch never clobbers `triggers` or `channel_template_map`. `--model` is shorthand for `config.default_model`.
 - `--clear-template` sends an explicit null and clears the roster's default template, fanning out to every linked trigger. Omitting `--template` leaves it unchanged.
 - The rubric's version bumps on every edit, and every grade records the `criteria_version` that produced it.
-- `--proactive` turns on the agent's daily check-in and its memory; `--no-proactive` turns them off. `--memory-file <path>` sends the file as the agent's `memory` and refuses one over 8192 bytes; `--clear-memory` sends an empty string, which clears it. Roster only.
+- `--proactive` turns on the agent's daily check-in and its memory; `--no-proactive` turns them off. `--memory-file <path>` sends the file as the agent's `memory` and refuses one over 16384 bytes; `--clear-memory` sends an empty string, which clears it. Roster only.
 - Email has no get-by-id route; `agents get <id> --type email` is resolved from the list.
 - Deleting a roster row while a trigger still references it is not durable: the trigger's lazy sync recreates the row. Delete or reassign triggers first.
 

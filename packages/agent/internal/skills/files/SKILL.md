@@ -111,7 +111,7 @@ runtm-api session history <session_id>                                          
 
 ## Proactive and memory
 
-`agents update <id> --proactive` gives a roster agent a daily check-in and a memory it is shown in every run; `--no-proactive` turns that off. `--memory-file <path>` sets the memory from a Markdown file of at most 8192 bytes, and `--clear-memory` empties it. All four need `integrations:write`, which the key injected into a session does not carry: they are for a person's key.
+`agents update <id> --proactive` gives a roster agent a daily check-in and a memory it is shown in every run; `--no-proactive` turns that off. `--memory-file <path>` sets the memory from a Markdown file of at most 16384 bytes, and `--clear-memory` empties it. All four need `integrations:write`, which the key injected into a session does not carry: they are for a person's key.
 
 ## Auth and org context
 
