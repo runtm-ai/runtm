@@ -51,6 +51,8 @@ def generate_srt_config(config: SandboxConfig) -> dict:
     return {
         "filesystem": filesystem_config,
         "network": network_config,
+        # Allow pseudo-tty ioctls on macOS so interactive TUIs can enter raw mode.
+        "allowPty": True,
     }
 
 

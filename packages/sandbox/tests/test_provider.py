@@ -280,3 +280,22 @@ class TestLocalSandboxProviderConfigGeneration:
         srt_config = json.loads(config_file.read_text())
 
         assert "." in srt_config["filesystem"]["allowWrite"]
+
+    def test_attach_writes_allow_pty_when_srt_available(
+        self, provider, temp_sandboxes_dir: Path
+    ) -> None:
+        """Should write allowPty: true to sandbox-config.json when srt runs."""
+        import json
+
+        provider.create("sbx_pty", SandboxConfig())
+
+        with (
+            patch.object(provider, "_check_srt_available", return_value=True),
+            patch("subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            provider.attach("sbx_pty")
+
+        config_file = temp_sandboxes_dir / "sbx_pty" / "sandbox-config.json"
+        srt_config = json.loads(config_file.read_text())
+
+        assert srt_config["allowPty"] is True
