@@ -5,7 +5,11 @@ description: "What Runtime is and what an agent is made of: a job, a success mea
 
 Runtime is where operations teams create and run AI agents. A payments support team gives an agent the job of reconstructing a disputed charge, a risk team gives one the job of assembling a fraud review packet, an onboarding team gives one the job of preparing an underwriting memo. Each agent has a defined job, a measurable success criterion, scoped access to the team's tools, a runbook for how it works, and an approval gate in front of anything consequential.
 
-Agents run inside isolated cloud sandboxes, so a mistake stays contained, and every run is recorded end to end: the prompt, the tool calls, the cost, the result, and the grade.
+Think of each agent as a digital teammate: it has its own computer, its own identity in the places your team works (Slack, Teams, email), and only the access you give it. Runtime starts with payment operations, but the same building blocks fit any operations team.
+
+Agents run inside isolated cloud sandboxes, in Runtime's cloud or [your own](/concepts/sandboxes), so a mistake stays contained, and every run is recorded end to end: the prompt, the tool calls, the cost, the result, and the grade.
+
+You don't have to build alone. [Root](/concepts/root), Runtime's own agent, reads these docs and can connect your tools and set up an agent for you from Home.
 
 ## What an agent is made of
 
@@ -15,7 +19,7 @@ Every agent in Runtime is built in six steps, and the order matters: make it cap
 |---|----------|-----------------|
 | 1 | What is the job? | A **roster agent**: name, description, system instructions, a default template and a default coding agent (the harness that runs it). |
 | 2 | How is success measured? | **Evaluation categories** on the agent (when a run belongs to a category, how to grade it pass or fail, what a human would have spent), a **monthly budget**, and the **scorecard** that aggregates grades and spend. |
-| 3 | What can it reach? | A **template**: the environment the agent runs in, carrying tool providers (Zendesk, Datadog, BigQuery, or your own), MCP servers, secrets and repositories. |
+| 3 | What can it reach? | A **template** (a **computer** in the dashboard): the environment the agent runs in, carrying tool providers (Zendesk, Datadog, BigQuery, or your own), MCP servers, secrets and repositories. |
 | 4 | How does it work? | **Skills** (runbooks the agent follows), **instructions** layered from org to session, and **triggers** (Slack, Linear, GitHub, Email, WhatsApp, SMS, a cron schedule, or the API). |
 | 5 | Does it work? | Run seeded cases on demand with read-only credentials, read the grade, adjust the rubric or the runbook, and watch the scorecard move. No guardrails yet. |
 | 6 | Now lock it down | **Guardrails** (command allowlists, hooks, network rules) written from what the passing runs actually did, and **approvals** the agent requests before anything consequential. |

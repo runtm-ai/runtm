@@ -3,9 +3,14 @@ title: "Scheduled Agents"
 description: "Run an agent prompt on a cron schedule, and trigger a run on demand"
 ---
 
-A scheduled agent pairs a cron expression with a prompt, an optional org template, and an optional Slack channel. Every tick launches a fresh session in autopilot mode and runs the prompt to completion.
+A scheduled agent pairs a cron expression with a prompt, an optional org template or roster agent, and at most one post target: a Slack channel, a Teams channel or group chat, an email address, or a WhatsApp number. Every tick launches a fresh session in autopilot mode and runs the prompt to completion.
 
-This is the *time*-driven automation primitive. For *event*-driven agents (a Slack mention, a GitHub issue), see [Slack](/cloud-api/integrations/slack/integration-get) and [GitHub](/cloud-api/integrations/github-app/installations-list) integrations.
+Two variations:
+
+- **One time** (`run_once` + `run_at`): runs once at that minute, then turns itself off.
+- **Follow-up** (`resume_session_id`): wakes an existing conversation of the same roster agent instead of starting a new session. The prompt becomes its next message and the reply lands where it talks, such as its Slack thread. A session that has ended falls back to a fresh run. An agent can set a follow-up for its own conversation with its own key.
+
+This is the *time*-driven automation primitive. For *event*-driven agents (a Slack mention, a GitHub issue, a webhook), see [Triggers](/build/how-it-works/triggers).
 
 ## Endpoints
 
@@ -13,16 +18,16 @@ This is the *time*-driven automation primitive. For *event*-driven agents (a Sla
 |--------|------|-------|
 | `GET` | `/api/v1/scheduled-agents` | `sessions:read` |
 | `GET` | `/api/v1/scheduled-agents/{agent_id}` | `sessions:read` |
-| `POST` | `/api/v1/scheduled-agents` | `schedules:write` + admin |
-| `PATCH` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` + admin |
-| `POST` | `/api/v1/scheduled-agents/{agent_id}:run` | `sessions:write` + admin |
-| `DELETE` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` + admin |
+| `POST` | `/api/v1/scheduled-agents` | `schedules:write` |
+| `PATCH` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` |
+| `POST` | `/api/v1/scheduled-agents/{agent_id}:run` | `sessions:write` |
+| `DELETE` | `/api/v1/scheduled-agents/{agent_id}` | `schedules:write` + creator or admin |
 
-All endpoints are organization-scoped and require the `X-Organization-Id` header. Mutations additionally require an **admin or owner** role, because a run costs compute and can post to a shared channel.
+All endpoints are organization-scoped and require the `X-Organization-Id` header. `sessions:write` also passes where `schedules:write` is listed. Any member can create, edit and run schedules. Deleting one needs its creator or an org admin. A follow-up set in a private conversation is visible only to its person and admins.
 
 ## Validate before you enable
 
-`POST /{agent_id}:run` executes the identical code path the scheduled tick takes — same template resolution, same Slack target, same orchestrator call. A misconfigured agent fails there, synchronously, with the reason in the response, instead of silently at its scheduled hour.
+`POST /{agent_id}:run` executes the identical code path the scheduled tick takes: same template resolution, same post target, same orchestrator call. A misconfigured agent fails there, synchronously, with the reason in the response, instead of silently at its scheduled hour.
 
 It works on **disabled** agents, which makes this the recommended order:
 
@@ -55,7 +60,7 @@ curl -X PATCH "https://app.runtm.com/api/cloud/v1/scheduled-agents/sa_9f3c" \
 
 ## Cron is 5 fields, in UTC
 
-Schedules run in `Etc/UTC`. There is no per-agent time zone, so a local time has to be converted by hand and revisited when daylight saving shifts.
+Schedules run in `Etc/UTC` and store no time zone. The dashboard lets you pick a local time and time zone, but it only converts them to a UTC cron when you save, so the local clock time shifts by an hour across daylight saving until you re-save. Through the API and CLI, convert the local time yourself.
 
 | Intent | Winter (UTC-8) | Summer (UTC-7) |
 |--------|---------------|----------------|
@@ -108,6 +113,30 @@ The `next_run_at` field on every response is derived from the cron, so it is the
   Whether the schedule is live. Disabling removes the scheduler job but keeps the agent.
 </ResponseField>
 
+<ResponseField name="run_once" type="boolean">
+  One time: runs once at `run_at`, then turns itself off.
+</ResponseField>
+
+<ResponseField name="run_at" type="string | null">
+  When a one-time schedule runs. `ran_at` records when it did.
+</ResponseField>
+
+<ResponseField name="kind" type="string | null">
+  `checkin` for a Proactive agent's daily check-in, `followup` for a follow-up an agent set itself, `null` for a schedule a person made.
+</ResponseField>
+
+<ResponseField name="agent_id" type="string | null">
+  Roster agent the schedule runs as. Its template, harness and instructions apply.
+</ResponseField>
+
+<ResponseField name="resume_session_id" type="string | null">
+  Conversation the schedule wakes instead of starting a new session.
+</ResponseField>
+
+<ResponseField name="visibility" type="string">
+  `private` (the owner) or `team` (every org member) for the sessions each run launches.
+</ResponseField>
+
 <ResponseField name="slack_integration_id" type="string | null">
   Slack integration posting the result. Travels with `slack_channel_id`; setting one without the other is a `400`.
 </ResponseField>
@@ -118,6 +147,30 @@ The `next_run_at` field on every response is derived from the cron, so it is the
 
 <ResponseField name="slack_channel_id" type="string | null">
   Channel the result is posted to.
+</ResponseField>
+
+<ResponseField name="teams_integration_id" type="string | null">
+  Teams bot posting the result. Travels with `teams_channel_id`.
+</ResponseField>
+
+<ResponseField name="teams_channel_id" type="string | null">
+  Teams channel or group chat the result is posted to. A channel gets a new thread; a group chat gets a message.
+</ResponseField>
+
+<ResponseField name="email_integration_id" type="string | null">
+  Agent inbox that emails the result. Travels with `email_to`.
+</ResponseField>
+
+<ResponseField name="email_to" type="string | null">
+  Address the result is emailed to.
+</ResponseField>
+
+<ResponseField name="whatsapp_integration_id" type="string | null">
+  Agent number that sends the result over WhatsApp. Travels with `whatsapp_to`.
+</ResponseField>
+
+<ResponseField name="whatsapp_to" type="string | null">
+  Number the result is sent to, in international format.
 </ResponseField>
 
 <ResponseField name="last_run_at" type="string | null">
@@ -144,11 +197,12 @@ The `next_run_at` field on every response is derived from the cron, so it is the
 
 | Status | Cause |
 |--------|-------|
-| `400` | Missing organization context, or `slack_integration_id` / `slack_channel_id` set without the other |
-| `403` | Caller is not an org admin or owner |
+| `400` | Missing organization context, `slack_integration_id` / `slack_channel_id` set without the other, or more than one post target |
+| `400` | `run_once` without `run_at`, or a `run_at` that has passed or is more than a year ahead |
+| `403` | The key lacks the scope, or a delete by someone other than the creator or an admin |
 | `404` | No such agent in this organization |
 | `422` | `cron` is not a 5-field expression |
-| `502` | `:run` — the launch itself failed; `detail` carries the reason |
+| `502` | `:run`: the launch itself failed; `detail` carries the reason |
 | `503` | Cloud Scheduler is not configured in this environment |
 
 <Tip>
@@ -162,6 +216,10 @@ runtm-api scheduled-agents list
 runtm-api scheduled-agents create --name weekly --cron '0 18 * * 1' --prompt '...' --disabled
 runtm-api scheduled-agents run-now <id>
 runtm-api scheduled-agents update <id> --enabled
+runtm-api scheduled-agents create --run-at 2h --agent-id <roster_agent_id> --prompt '...'
+runtm-api scheduled-agents create --run-at 30m --agent-id <roster_agent_id> --resume-session <session_id> --prompt '...'
 ```
+
+The CLI sets Slack post targets (`--slack-integration`, `--slack-channel`). Set a Teams, email or WhatsApp target through the API.
 
 See the [agent CLI reference](/cloud-api/agent-cli).

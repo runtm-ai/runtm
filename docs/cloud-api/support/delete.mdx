@@ -1,0 +1,61 @@
+---
+title: "Delete Support Ticket"
+api: "DELETE /api/v1/support/tickets/{ticket_id}"
+description: "Delete a ticket and its comments"
+---
+
+Deletes one of your tickets and its whole comment thread. To keep the history, close it with [Update Support Ticket](/cloud-api/support/update) instead. Filing, editing, deleting and commenting share a limit of 10 per person per hour (`429` beyond it).
+
+## Path Parameters
+
+<ParamField path="ticket_id" type="string" required>
+  The ticket ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Errors
+
+| Status | Cause |
+|--------|-------|
+| `404` | No such ticket, or it isn't yours |
+| `429` | Over the hourly limit |
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47" \
+  -H "Authorization: Bearer runtm_xxx"
+```
+
+```python Python
+import requests
+
+resp = requests.delete(
+    "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+    headers={"Authorization": "Bearer runtm_xxx"},
+)
+print(resp.status_code)
+```
+
+```javascript JavaScript
+const resp = await fetch("https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47", {
+    method: "DELETE",
+    headers: { Authorization: "Bearer runtm_xxx" },
+});
+console.log(resp.status);
+```
+
+```bash CLI
+runtm-api support tickets delete 3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47 --yes
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+(no content)
+```
+</ResponseExample>

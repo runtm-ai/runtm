@@ -4,12 +4,14 @@ api: "GET /api/user/provider-keys/{provider}"
 description: "Check whether the authenticated user has a provider key configured."
 ---
 
+<Warning>The dashboard calls this route with its own signed requests. An API key gets a `401`. People manage their own keys under **Integrations → Model providers**; with an API key, use the [org key endpoints](/cloud-api/provider-keys/org-list).</Warning>
+
 Returns the connection status and masked preview for a specific provider key belonging to the authenticated user.
 
 **Required scope:** `integrations:read`
 
 <ParamField path="provider" type="string" required>
-  The provider name. One of: `anthropic`, `openai`, `cursor`, `devin`, `gemini`, `copilot`.
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot`, `glm-bedrock`, `kimi-bedrock`. Anthropic and OpenAI keys use [their own endpoints](/cloud-api/configuration/provider-keys-anthropic).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -25,7 +27,7 @@ Returns the connection status and masked preview for a specific provider key bel
 </ResponseField>
 
 <ResponseField name="key_preview" type="string">
-  Masked key preview (e.g. `sk-ant-...x7f2`). Null if no key is set.
+  Masked key preview (e.g. `AIza...x7f2`). Null if no key is set.
 </ResponseField>
 
 <ResponseField name="updated_at" type="string">
@@ -34,14 +36,14 @@ Returns the connection status and masked preview for a specific provider key bel
 
 <RequestExample>
 ```bash cURL
-curl "https://app.runtm.com/api/cloud/user/provider-keys/anthropic" \
+curl "https://app.runtm.com/api/cloud/user/provider-keys/gemini" \
   -H "Authorization: Bearer runtm_xxx"
 ```
 
 ```python Python
 import requests
 
-provider = "anthropic"
+provider = "gemini"
 
 resp = requests.get(
     f"https://app.runtm.com/api/cloud/user/provider-keys/{provider}",
@@ -53,7 +55,7 @@ if data["connected"]:
 ```
 
 ```javascript JavaScript
-const provider = "anthropic";
+const provider = "gemini";
 
 const resp = await fetch(
   `https://app.runtm.com/api/cloud/user/provider-keys/${provider}`,
@@ -73,9 +75,9 @@ if (data.connected) {
 <ResponseExample>
 ```json 200
 {
-  "provider": "anthropic",
+  "provider": "gemini",
   "connected": true,
-  "key_preview": "sk-ant-...x7f2",
+  "key_preview": "AIza...x7f2",
   "updated_at": "2026-05-08T12:00:00Z"
 }
 ```

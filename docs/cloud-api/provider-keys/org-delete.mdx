@@ -1,12 +1,12 @@
 ---
 title: "Delete Org Provider Key"
 api: "DELETE /api/organizations/{org_id}/provider-keys/{provider}"
-description: "Remove a stored provider API key from an organization."
+description: "Remove an organization's key for a provider."
 ---
 
-Deletes the provider API key at the organization level. After deletion, members will fall back to their personal keys.
+Deletes the organization's key for one provider and sets the policy back to `individual`. Members then use their own keys.
 
-**Required scope:** `integrations:write`
+**Required scope:** `integrations:write`. Owners and admins only.
 
 <Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
 
@@ -15,7 +15,7 @@ Deletes the provider API key at the organization level. After deletion, members 
 </ParamField>
 
 <ParamField path="provider" type="string" required>
-  The provider name. One of: `anthropic`, `openai`, `cursor`, `devin`, `gemini`, `copilot`.
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot`, `glm-bedrock`, `kimi-bedrock`. Anthropic and OpenAI keys use [their own endpoints](/cloud-api/configuration/provider-keys-anthropic).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -26,25 +26,37 @@ Deletes the provider API key at the organization level. After deletion, members 
   Must match the `org_id` path parameter.
 </ParamField>
 
+<ResponseField name="organization_id" type="string">
+  The organization ID.
+</ResponseField>
+
 <ResponseField name="provider" type="string">
   The provider name.
 </ResponseField>
 
-<ResponseField name="connected" type="boolean">
+<ResponseField name="has_key" type="boolean">
   Always `false` after deletion.
 </ResponseField>
 
 <ResponseField name="key_preview" type="string">
-  Always `null` after deletion.
+  Masked key preview. Null when no key is stored.
+</ResponseField>
+
+<ResponseField name="policy" type="string">
+  Always `individual` after deletion.
 </ResponseField>
 
 <ResponseField name="updated_at" type="string">
-  Always `null` after deletion.
+  ISO 8601 timestamp of the last change. Null when nothing was ever saved.
+</ResponseField>
+
+<ResponseField name="region" type="string">
+  AWS region saved with the key. Bedrock-backed providers only.
 </ResponseField>
 
 <RequestExample>
 ```bash cURL
-curl -X DELETE "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-keys/anthropic" \
+curl -X DELETE "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-keys/gemini" \
   -H "Authorization: Bearer runtm_xxx" \
   -H "X-Organization-Id: org_abc123"
 ```
@@ -53,43 +65,42 @@ curl -X DELETE "https://app.runtm.com/api/cloud/organizations/org_abc123/provide
 import requests
 
 org_id = "org_abc123"
-provider = "anthropic"
 
 resp = requests.delete(
-    f"https://app.runtm.com/api/cloud/organizations/{org_id}/provider-keys/{provider}",
-    headers={
-        "Authorization": "Bearer runtm_xxx",
-        "X-Organization-Id": org_id,
-    },
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/provider-keys/gemini",
+    headers={"Authorization": "Bearer runtm_xxx", "X-Organization-Id": org_id},
 )
 print(resp.json())
 ```
 
 ```javascript JavaScript
 const orgId = "org_abc123";
-const provider = "anthropic";
 
 const resp = await fetch(
-  `https://app.runtm.com/api/cloud/organizations/${orgId}/provider-keys/${provider}`,
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/provider-keys/gemini`,
   {
     method: "DELETE",
-    headers: {
-      Authorization: "Bearer runtm_xxx",
-      "X-Organization-Id": orgId,
-    },
+    headers: { Authorization: "Bearer runtm_xxx", "X-Organization-Id": orgId },
   }
 );
 const data = await resp.json();
+```
+
+```bash CLI
+runtm-api providers org delete gemini
 ```
 </RequestExample>
 
 <ResponseExample>
 ```json 200
 {
-  "provider": "anthropic",
-  "connected": false,
+  "organization_id": "org_abc123",
+  "provider": "gemini",
+  "has_key": false,
   "key_preview": null,
-  "updated_at": null
+  "policy": "individual",
+  "updated_at": "2026-12-14T18:30:00Z",
+  "region": null
 }
 ```
 </ResponseExample>

@@ -1,0 +1,85 @@
+---
+title: "List OpenCode Providers"
+api: "GET /api/organizations/{org_id}/opencode-providers"
+description: "The organization's OpenCode model providers, and the identity a Vertex service account must trust."
+---
+
+Returns every OpenCode model provider the organization connected: Google Vertex AI and any custom gateways. Keys are never returned. Any member of the organization can read it.
+
+<Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
+
+<ParamField path="org_id" type="string" required>
+  The organization ID.
+</ParamField>
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. `Authorization: Bearer runtm_xxx`
+</ParamField>
+
+<ParamField header="X-Organization-Id" type="string" required>
+  Must match the `org_id` path parameter.
+</ParamField>
+
+<ResponseField name="providers" type="array">
+  One entry per provider, shaped like the response of [Set OpenCode Provider](/cloud-api/provider-keys/opencode-set).
+</ResponseField>
+
+<ResponseField name="vertex_principal" type="string">
+  Runtime's Google identity for your organization. Grant it the Service Account Token Creator role on the service account you connect for Vertex. Null when the deployment has none.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://app.runtm.com/api/cloud/organizations/org_abc123/opencode-providers" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "X-Organization-Id: org_abc123"
+```
+
+```python Python
+import requests
+
+org_id = "org_abc123"
+
+resp = requests.get(
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/opencode-providers",
+    headers={"Authorization": "Bearer runtm_xxx", "X-Organization-Id": org_id},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const orgId = "org_abc123";
+
+const resp = await fetch(
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/opencode-providers`,
+  { headers: { Authorization: "Bearer runtm_xxx", "X-Organization-Id": orgId } }
+);
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api providers opencode list
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "providers": [
+    {
+      "id": "acme-gw",
+      "kind": "custom",
+      "name": "Acme gateway",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "base_url": "https://llm.acme.com/v1",
+      "ref": "acme-gw",
+      "models": [{ "id": "acme-large", "name": "Acme Large" }],
+      "all_models": [{ "id": "acme-large", "name": "Acme Large" }],
+      "has_key": true,
+      "key_preview": "acme...here"
+    }
+  ],
+  "vertex_principal": "org-abc123@example-identities.iam.gserviceaccount.com"
+}
+```
+</ResponseExample>

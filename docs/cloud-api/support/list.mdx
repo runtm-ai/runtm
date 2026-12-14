@@ -1,0 +1,78 @@
+---
+title: "List Support Tickets"
+api: "GET /api/v1/support/tickets"
+description: "Your support tickets, newest first"
+---
+
+Returns your support tickets, newest first, 25 per page, without their bodies. Support tickets reach Runtime's team. You see and change only your own tickets; Runtime staff read every ticket and reply in its comments. Secrets in titles, bodies and comments are redacted before they are stored.
+
+Any API key or member can call it.
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Query Parameters
+
+<ParamField query="page_token" type="string">
+  `next_page_token` from the previous page.
+</ParamField>
+
+## Response
+
+<ResponseField name="tickets" type="array">
+  Your tickets, with the fields of [Get Support Ticket](/cloud-api/support/get) minus `body` and `comments`.
+</ResponseField>
+
+<ResponseField name="next_page_token" type="string">
+  Pass it to get the next page. Null on the last page.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://app.runtm.com/api/cloud/v1/support/tickets" \
+  -H "Authorization: Bearer runtm_xxx"
+```
+
+```python Python
+import requests
+
+resp = requests.get(
+    "https://app.runtm.com/api/cloud/v1/support/tickets",
+    headers={"Authorization": "Bearer runtm_xxx"},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const resp = await fetch("https://app.runtm.com/api/cloud/v1/support/tickets", {
+    headers: { Authorization: "Bearer runtm_xxx" },
+});
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api support tickets list
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "tickets": [
+    {
+      "id": "3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+      "user_id": "usr_abc123",
+      "organization_id": "org_abc123",
+      "title": "Slack agent stopped replying in #support",
+      "status": "open",
+      "created_at": "2026-12-14T18:00:00Z",
+      "updated_at": null
+    }
+  ],
+  "next_page_token": null
+}
+```
+</ResponseExample>

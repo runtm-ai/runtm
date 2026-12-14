@@ -93,7 +93,8 @@
             "build/how-it-works/skills",
             "build/how-it-works/code-or-prompt",
             "build/how-it-works/instructions",
-            "build/how-it-works/triggers"
+            "build/how-it-works/triggers",
+            "build/how-it-works/proactive"
           ]
         },
         "build/launch-and-iterate",
@@ -104,8 +105,10 @@
       "group": "Platform reference",
       "pages": [
         "concepts/sessions",
+        "concepts/root",
         "concepts/coding-agents",
         "concepts/templates",
+        "concepts/sandboxes",
         "concepts/context",
         "concepts/skills",
         "concepts/guardrails",
@@ -191,6 +194,7 @@
             "cloud-api/sessions/prompt",
             "cloud-api/sessions/prompt-cancel",
             "cloud-api/sessions/prompt-rewind",
+            "cloud-api/sessions/harness-runs",
             "cloud-api/sessions/history",
             "cloud-api/sessions/events"
           ]
@@ -443,11 +447,31 @@
         {
           "group": "Org Keys",
           "pages": [
+            "cloud-api/provider-keys/org-list",
             "cloud-api/provider-keys/org-get",
             "cloud-api/provider-keys/org-set",
             "cloud-api/provider-keys/org-delete"
           ]
+        },
+        {
+          "group": "OpenCode Providers",
+          "pages": [
+            "cloud-api/provider-keys/opencode-list",
+            "cloud-api/provider-keys/opencode-set",
+            "cloud-api/provider-keys/opencode-delete"
+          ]
         }
+      ]
+    },
+    {
+      "group": "Support",
+      "pages": [
+        "cloud-api/support/list",
+        "cloud-api/support/get",
+        "cloud-api/support/create",
+        "cloud-api/support/update",
+        "cloud-api/support/delete",
+        "cloud-api/support/comment"
       ]
     },
     {

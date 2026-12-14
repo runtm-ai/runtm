@@ -1,0 +1,95 @@
+---
+title: "Proactive agents (Beta)"
+description: "Turn on Proactive so an agent checks in once a day, keeps a memory between runs, stays quiet when nothing needs a person, and follows up on its own conversations. Read before switching it on, editing MEMORY.md, or changing when the check-in runs."
+---
+
+<Note>
+Proactive is in **Beta**. It works on Claude Code and Codex agents in an organization.
+</Note>
+
+## Outcome
+
+Most agents wait for a message. A proactive agent also checks in once a day, remembers its work between runs, and speaks up only when something needs a person, like a teammate who keeps track of what they promised.
+
+## Turn it on
+
+Open the agent, and in its profile switch on **Proactive**. Three things happen:
+
+1. **A daily check-in schedule** is created, named "Daily check-in", by default at 8:00 in your time zone (16:00 UTC from the API). Change when and where it posts under the agent's **Schedules**, like any other schedule.
+2. **A memory file**, `MEMORY.md`, appears in the agent's profile.
+3. **It reads back its earlier runs.** A first run looks at up to 150 of the agent's runs from the last 90 days and writes its starting memory from them.
+
+Switching Proactive off switches the check-in schedule off. The memory is kept.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api agents update <agent_id> --proactive --checkin-cron "0 14 * * 1-5"
+cli: runtm-api agents update <agent_id> --proactive=false
+```
+
+</Visibility>
+
+The check-in cron runs at most once an hour (one fixed minute) and is in UTC.
+
+## The daily check-in
+
+The check-in opens the runs since the last one (up to 50, at most 7 days back) and its memory's open lists. Then it writes a short note with at most three open things, most pressing first:
+
+1. Someone is waiting on an answer or a decision.
+2. Work that failed, stalled or isn't finished, and what it's waiting on.
+3. Something due in the next few days that nobody is tracking.
+4. Something new in what it watches.
+
+Each item says why now, the next step, and who has it. It mentions an item again only when it changed, or on the day it's due.
+
+**When nothing is open, nothing is posted.** On Slack the note goes where each item belongs: the thread of the run it's about, or a channel the agent's Slack app is in. It posts at most five messages per check-in, never in a channel shared with another company, and never with a mention that pages a whole channel.
+
+Press **Run now** on the check-in schedule to see what it would say. A run you start always answers, even when nothing is open.
+
+## Memory
+
+`MEMORY.md` is what the agent carries between runs, up to 16,384 characters. The bar beside it shows how full it is. When it's nearly full, the check-in drops the oldest **Recent work** first.
+
+It has five sections:
+
+| Section | Who writes it |
+|---|---|
+| **Pinned** | People. The check-in never changes it. |
+| **Open promises** | The check-in |
+| **Watching** | The check-in |
+| **Preferences** | The check-in |
+| **Recent work** | The check-in |
+
+Edit it from the agent's profile. The check-in rewrites everything except **Pinned**, using only the agent's team-visible runs. A rewrite that drops a section, changes Pinned or is too long is refused whole, and yesterday's memory stays. Secrets are scrubbed before it's saved.
+
+**Private conversations never reach the memory.** A DM stays between the agent and that person. If the agent promises something there, it sets a follow-up instead.
+
+## Quiet when nobody asked
+
+On a Proactive agent, a run nobody asked for (a schedule, a webhook event, a Google Workspace event) first decides whether it needs a person. If not, it ends with no message. A person who wrote to the agent always gets a reply.
+
+With a monthly budget set, those unasked runs stop once the budget is spent. Runs a person asked for still launch.
+
+## Follow-ups
+
+Any roster agent, Proactive or not, can come back to the conversation it's in. Asked to "check again tomorrow morning", it schedules a one-time run that wakes this same thread, and answers there.
+
+- At most 10 pending per agent, up to 30 days ahead.
+- It can cancel its own follow-ups, and a Proactive agent can retime or switch off its own check-in when asked.
+- It can't aim a follow-up at another conversation or another person.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api scheduled-agents create --run-at 2h --resume-session "$RUNTM_SESSION_ID" --name "recheck payout" --prompt "Check whether the payout cleared"
+cli-verify: runtm-api scheduled-agents list
+```
+
+</Visibility>
+
+## Related
+
+- [Triggers](/build/how-it-works/triggers): schedules and the channels a check-in can post to
+- [Measure success](/build/measure-success): the monthly budget that caps unasked runs
+- [Agents API](/cloud-api/agents/update): `proactive`, `checkin_cron` and `memory`

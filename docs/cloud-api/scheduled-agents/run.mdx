@@ -6,9 +6,9 @@ description: "Fire one run immediately instead of waiting for the next cron tick
 
 Launches one run of a scheduled agent right now. Returns the created session ID.
 
-**Required scope:** `sessions:write` — the caller must also be an organization **admin or owner**.
+**Required scope:** `sessions:write`. Any org member can run a schedule they can see.
 
-This executes the identical code path Cloud Scheduler triggers: same template resolution, same Slack target, same orchestrator call. That is the point — a broken agent fails here, synchronously, with the reason in the response, rather than silently at its scheduled hour.
+This executes the identical code path Cloud Scheduler triggers: same template resolution, same post target, same orchestrator call. That is the point: a broken agent fails here, synchronously, with the reason in the response, rather than silently at its scheduled hour.
 
 <Note>
 **Disabled agents run too.** Validating an agent before turning its schedule on is the main reason to use this endpoint, so `enabled` is not checked. The response echoes the agent's `enabled` state so you know which you triggered.
@@ -58,9 +58,9 @@ The run stamps `last_run_at` and `last_session_id` exactly like a scheduled tick
 
 | Status | Cause |
 |--------|-------|
-| `403` | Caller is not an org admin or owner |
+| `403` | The key lacks `sessions:write` |
 | `404` | No such agent in this organization |
-| `502` | The launch failed — `detail` carries the reason (unknown template, deleted Slack integration, sandbox capacity) |
+| `502` | The launch failed. `detail` carries the reason (unknown template, deleted Slack integration, sandbox capacity) |
 
 <RequestExample>
 ```bash cURL

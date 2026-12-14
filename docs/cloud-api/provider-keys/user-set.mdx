@@ -4,12 +4,14 @@ api: "PUT /api/user/provider-keys/{provider}"
 description: "Store or replace a provider API key for the authenticated user."
 ---
 
+<Warning>The dashboard calls this route with its own signed requests. An API key gets a `401`. People manage their own keys under **Integrations → Model providers**; with an API key, use the [org key endpoints](/cloud-api/provider-keys/org-list).</Warning>
+
 Stores a provider API key for the authenticated user. If a key already exists for this provider, it is replaced.
 
 **Required scope:** `integrations:write`
 
 <ParamField path="provider" type="string" required>
-  The provider name. One of: `anthropic`, `openai`, `cursor`, `devin`, `gemini`, `copilot`.
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot`, `glm-bedrock`, `kimi-bedrock`. Anthropic and OpenAI keys use [their own endpoints](/cloud-api/configuration/provider-keys-anthropic).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -38,18 +40,18 @@ Stores a provider API key for the authenticated user. If a key already exists fo
 
 <RequestExample>
 ```bash cURL
-curl -X PUT "https://app.runtm.com/api/cloud/user/provider-keys/anthropic" \
+curl -X PUT "https://app.runtm.com/api/cloud/user/provider-keys/gemini" \
   -H "Authorization: Bearer runtm_xxx" \
   -H "Content-Type: application/json" \
   -d '{
-    "api_key": "sk-ant-api03-your-key-here"
+    "api_key": "AIza-your-key-here"
   }'
 ```
 
 ```python Python
 import requests
 
-provider = "anthropic"
+provider = "gemini"
 
 resp = requests.put(
     f"https://app.runtm.com/api/cloud/user/provider-keys/{provider}",
@@ -57,13 +59,13 @@ resp = requests.put(
         "Authorization": "Bearer runtm_xxx",
         "Content-Type": "application/json",
     },
-    json={"api_key": "sk-ant-api03-your-key-here"},
+    json={"api_key": "AIza-your-key-here"},
 )
 print(resp.json())
 ```
 
 ```javascript JavaScript
-const provider = "anthropic";
+const provider = "gemini";
 
 const resp = await fetch(
   `https://app.runtm.com/api/cloud/user/provider-keys/${provider}`,
@@ -73,7 +75,7 @@ const resp = await fetch(
       Authorization: "Bearer runtm_xxx",
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ api_key: "sk-ant-api03-your-key-here" }),
+    body: JSON.stringify({ api_key: "AIza-your-key-here" }),
   }
 );
 const data = await resp.json();
@@ -83,9 +85,9 @@ const data = await resp.json();
 <ResponseExample>
 ```json 200
 {
-  "provider": "anthropic",
+  "provider": "gemini",
   "connected": true,
-  "key_preview": "sk-ant-...here",
+  "key_preview": "AIza...here",
   "updated_at": "2026-05-09T18:00:00Z"
 }
 ```

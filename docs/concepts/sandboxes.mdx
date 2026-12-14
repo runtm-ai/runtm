@@ -1,0 +1,52 @@
+---
+title: "Where runs execute"
+description: "Managed sandboxes or your own AWS, Azure or Google Cloud account, how a computer moves between clouds, how an AWS computer reads its secrets, and how admins limit which clouds an org may use. Read before connecting a cloud account or when a run is refused for its provider."
+---
+
+Every run executes in an isolated sandbox started from its agent's [computer](/concepts/templates). Where that sandbox lives is a choice per organization and per computer.
+
+## Two ways to run
+
+| | Sandboxes run in | The model runs through |
+|---|---|---|
+| **Managed** | Runtime's cloud | Runtime's key, or your own provider key |
+| **Hybrid** (recommended for regulated data) | Your AWS, Azure or Google Cloud account | Your own key, including Amazon Bedrock or Google Vertex AI in your cloud |
+
+In the hybrid setup the agent's computer, its files and its tool calls stay in your account. Runtime keeps the control plane: agents, triggers, guardrails, grading and the run record. Pair it with a model key in the same cloud (**Settings > Integrations**, Claude provider **Amazon Bedrock** or **Google Vertex AI**) so the agent's model calls stay in that cloud too. See [Coding agents](/concepts/coding-agents).
+
+## Bring your own cloud
+
+| Provider | What runs in your account |
+|---|---|
+| **AWS MicroVMs** | Sandboxes in your AWS account |
+| **Azure Sandboxes** | Container Apps sandboxes in your Azure subscription |
+| **Google Cloud** | GKE Autopilot in your Google Cloud project |
+
+An admin connects the account once under **Settings > Integrations**, on that cloud's card. The connect dialog gives you a one-click setup (or the equivalent CLI commands) that creates what Runtime needs in your account. For AWS, Runtime signs in with an identity derived from your organization. No long-lived keys are stored, and an access key is offered only as a fallback.
+
+Once a cloud is connected, an admin can make it the org's default for new computers, and anyone creating a computer can pick it under **Sandbox Provider**. Bring-your-own clouds offer the Basic, Standard and Max sizes. Ultra (64 GB) runs only on managed sandboxes.
+
+Disconnecting a cloud leaves the images it built in your account. Runtime only forgets the connection.
+
+## Move a computer to another cloud
+
+A computer's **Overview** shows **Runs on**. An admin can pick another cloud there:
+
+- Runtime copies the computer's home directory and the tools installed with mise, then builds it on the new cloud. Runs keep starting where it is until the new build is ready.
+- System packages installed another way don't move. The build log names them, so you can add them to the computer's setup.
+- Services restart when a run starts, because files move and running processes don't.
+- Moving back is immediate: the copy it left is kept.
+
+The clouds offered are the ones the org has connected and that the computer can move to.
+
+## AWS computers: execution role and secrets
+
+A computer on AWS runs as an IAM role you create in your account, under the `/runtm-sandbox/` path. Set it on the computer's **Overview**. Runtime passes the role to the sandbox and never assumes it. Admins edit it; everyone else can see it.
+
+That role is how the computer reads your secrets. Under the computer's secrets, choose **AWS Secrets Manager** and list secret names or ARNs. The role's policy must allow `secretsmanager:GetSecretValue` on each. JSON secrets expand into one environment variable per key, and no keys are stored in Runtime.
+
+## Limit which clouds an org may use
+
+Admins choose the allowed sandbox providers under **Guardrails > Limits > Sandbox Providers**. By default every provider is allowed, and at least one must stay on. A run or build on a provider that isn't allowed is refused with a message naming the allowed ones.
+
+Use it to pin regulated work to your own account: allow only your cloud, and every new computer and run lands there.

@@ -1,0 +1,70 @@
+---
+title: "Delete OpenCode Provider"
+api: "DELETE /api/organizations/{org_id}/opencode-providers/{provider_id}"
+description: "Remove one of the organization's OpenCode model providers."
+---
+
+Removes an OpenCode model provider and its stored key or token. OpenCode stops offering its models at the next launch. Deleting a provider that doesn't exist also returns `204`.
+
+**Required scope:** `integrations:write`. Owners and admins only.
+
+<Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
+
+<ParamField path="org_id" type="string" required>
+  The organization ID.
+</ParamField>
+
+<ParamField path="provider_id" type="string" required>
+  `google-vertex`, or a custom gateway id ending in `-gw`.
+</ParamField>
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. `Authorization: Bearer runtm_xxx`
+</ParamField>
+
+<ParamField header="X-Organization-Id" type="string" required>
+  Must match the `org_id` path parameter.
+</ParamField>
+
+<RequestExample>
+```bash cURL
+curl -X DELETE "https://app.runtm.com/api/cloud/organizations/org_abc123/opencode-providers/acme-gw" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "X-Organization-Id: org_abc123"
+```
+
+```python Python
+import requests
+
+org_id = "org_abc123"
+
+resp = requests.delete(
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/opencode-providers/acme-gw",
+    headers={"Authorization": "Bearer runtm_xxx", "X-Organization-Id": org_id},
+)
+print(resp.status_code)  # 204
+```
+
+```javascript JavaScript
+const orgId = "org_abc123";
+
+const resp = await fetch(
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/opencode-providers/acme-gw`,
+  {
+    method: "DELETE",
+    headers: { Authorization: "Bearer runtm_xxx", "X-Organization-Id": orgId },
+  }
+);
+console.log(resp.status); // 204
+```
+
+```bash CLI
+runtm-api providers opencode delete acme-gw
+```
+</RequestExample>
+
+<ResponseExample>
+```text 204
+(no content)
+```
+</ResponseExample>

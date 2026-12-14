@@ -1,6 +1,6 @@
 ---
 title: Integrations
-description: "Reference for the org-level integrations that start runs and carry results back: GitHub App and user tokens, Linear and Slack, and the permissions around them. Read when connecting one of these systems; the Build Triggers page covers how each one starts an agent. For credentials an agent uses during a run (Stripe, databases, Notion), read Tools and connections instead."
+description: "Reference for the org-level integrations that start runs and carry results back: GitHub App and user tokens, GitLab, Linear, Slack, Microsoft Teams and Microsoft 365, Google Workspace, and the permissions around them. Read when connecting one of these systems; the Build Triggers page covers how each one starts an agent. For credentials an agent uses during a run (Stripe, databases, Notion), read Tools and connections instead."
 ---
 
 Integrations connect Runtime to the systems where work arrives and results go: a Slack mention or a Linear assignment launches a run, and GitHub gives it a repo to clone and push to. They are configured by org admins under **Settings > Integrations** and hold their own credentials (an app installation or a bot token). What an agent can reach while it works is a separate concept: see [Tools and connections](/concepts/tools).
@@ -18,9 +18,18 @@ Integrations connect Runtime to the systems where work arrives and results go: a
   <Card title="Slack" icon="hashtag">
     Trigger agent sessions from Slack messages. Users mention the bot, and it spins up a session to handle the request.
   </Card>
+  <Card title="GitLab" icon="gitlab">
+    Build Computers from GitLab repos, and give each agent its own GitLab bot. Works with self-hosted GitLab.
+  </Card>
+  <Card title="Microsoft Teams and Microsoft 365" icon="microsoft">
+    Each agent gets its own Teams bot, plus its own mailbox and the SharePoint sites you pick.
+  </Card>
+  <Card title="Google Workspace" icon="google">
+    Each agent gets its own Google account and works in Gmail, Docs and Calendar.
+  </Card>
 </CardGroup>
 
-Email, WhatsApp, SMS, schedules and webhooks also start runs. They are configured per agent rather than per org; see [Triggers](/build/how-it-works/triggers).
+An agent is a digital teammate with its own identity, so Teams, GitLab and Google Workspace work in two steps: an admin connects the org once, then each agent gets its own bot or account. Email, WhatsApp, SMS, schedules and webhooks are configured per agent only. See [Triggers](/build/how-it-works/triggers).
 
 ## GitHub App
 
@@ -74,15 +83,31 @@ Two connection methods are available:
 
 See the [Slack API reference](/cloud-api/integrations/slack/integration-get).
 
+## GitLab
+
+An admin connects GitLab once with OAuth, on gitlab.com or a self-hosted instance (enter its URL). Computers can then be built from GitLab repos, and sessions push and open merge requests. Builds use the admin's connection, never the person who triggered the run.
+
+Each agent can get its own GitLab bot: a service account in a group you own, with a group webhook. It answers issues, merge requests and comment mentions the way the GitHub App does, and pushes as itself.
+
+## Microsoft Teams and Microsoft 365
+
+A Microsoft admin signs in once. After that, Runtime creates each agent's Teams bot in your Microsoft organization, with nothing to set up in Azure. You can also bring your own Azure bot. People `@mention` the agent in a channel or group chat, or DM it, and it replies and asks for approval in the thread.
+
+Under **Microsoft 365 access**, give the agent its own mailbox and the SharePoint sites or folders it may use, each read-only or read and write. A finance agent can reach the Finance Ops site and nothing else.
+
+## Google Workspace
+
+A Workspace admin signs in once. Adding the Google Workspace trigger to an agent creates a real user for it in your Workspace (a paid seat), with the scopes you authorize in Google Admin. The agent answers new mail in its Gmail, comments on Docs you pick, and invites on calendars you pick, and runs get its Google identity to work with. It is offered only where your deployment has Google domain-wide delegation set up.
+
 ## Permissions
 
-Integration endpoints require the `integrations:read` or `integrations:write` scope. Org admins and owners set up integrations; members can read their status.
+Integration endpoints require the `integrations:read` or `integrations:write` scope. Org admins and owners set up integrations; members can read their status. Creating a Teams bot, a GitLab bot or a Google Workspace user is admin only. Any member can create a webhook trigger for an agent.
 
 ## Related guides
 
 <CardGroup cols={2}>
   <Card title="Triggers" icon="bolt" href="/build/how-it-works/triggers">
-    How Slack, Linear, GitHub, email, schedules and webhooks start an agent.
+    How Slack, Teams, Linear, GitHub, GitLab, email, Google Workspace, schedules and webhooks start an agent.
   </Card>
   <Card title="Webhooks and triggers" icon="webhook" href="/cloud-api/patterns/outbound-webhooks">
     Outbound webhook events and built-in trigger patterns.

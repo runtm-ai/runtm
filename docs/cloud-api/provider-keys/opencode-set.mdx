@@ -1,0 +1,212 @@
+---
+title: "Set OpenCode Provider"
+api: "PUT /api/organizations/{org_id}/opencode-providers/{provider_id}"
+description: "Connect Google Vertex AI or your own OpenAI-compatible gateway as a model provider for OpenCode."
+---
+
+Adds or replaces one of the organization's OpenCode model providers. Runtime writes each connected provider into OpenCode's config, with the models it unlocks, and people switch between them with `/models`. OpenCode runs only on providers the org connected, never on Runtime's credits.
+
+There are two kinds:
+
+- **`catalog`**: Google Vertex AI. `provider_id` must be `google-vertex`. One connection serves every model family you pick (`anthropic`, `gemini`, `zai`, `moonshot`). Picking `anthropic` also lets Claude Code run on Vertex.
+- **`custom`**: any OpenAI-compatible API, such as your own LLM gateway. `provider_id` must end in `-gw`, so it never collides with a provider OpenCode already knows.
+
+Keys and tokens are encrypted and reach each launch only, never a file the agent can read.
+
+**Required scope:** `integrations:write`. Owners and admins only.
+
+<Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
+
+<ParamField path="org_id" type="string" required>
+  The organization ID.
+</ParamField>
+
+<ParamField path="provider_id" type="string" required>
+  `google-vertex`, or your own id ending in `-gw` (lowercase letters, digits and dashes).
+</ParamField>
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. `Authorization: Bearer runtm_xxx`
+</ParamField>
+
+<ParamField header="X-Organization-Id" type="string" required>
+  Must match the `org_id` path parameter.
+</ParamField>
+
+<ParamField body="kind" type="string" required>
+  `catalog` (Google Vertex AI) or `custom` (OpenAI-compatible gateway).
+</ParamField>
+
+<ParamField body="name" type="string">
+  Display name. `custom` only.
+</ParamField>
+
+<ParamField body="base_url" type="string">
+  The gateway's `http(s)` base URL. Required for `custom`. Changing it requires sending the key again.
+</ParamField>
+
+<ParamField body="api_key" type="string">
+  The gateway's key. `custom` only. Omit it to keep the stored key.
+</ParamField>
+
+<ParamField body="models" type="array">
+  Models the provider offers: `id`, optional `name`, optional `cost` (`input` and `output` in USD per million tokens, used for usage reporting). At least one for `custom`. Up to 50.
+</ParamField>
+
+<ParamField body="project" type="string">
+  Google Cloud project. Required for `catalog`.
+</ParamField>
+
+<ParamField body="location" type="string">
+  Vertex location: a region, `us`, `eu` or `global`. Required for `catalog`.
+</ParamField>
+
+<ParamField body="families" type="string[]">
+  Model families that run on Vertex: `anthropic`, `gemini`, `zai`, `moonshot`. `catalog` only.
+</ParamField>
+
+<ParamField body="service_account" type="string">
+  Your Google service account. Runtime's identity for your org mints a short-lived token for it at each launch, so no key is stored. Grant the identity in `vertex_principal` (from [List OpenCode Providers](/cloud-api/provider-keys/opencode-list)) the Service Account Token Creator role on it. `catalog` only.
+</ParamField>
+
+<ParamField body="access_token" type="string">
+  A pasted Vertex access token, used until it expires. An alternative to `service_account`. Omit it to keep the stored token. `catalog` only.
+</ParamField>
+
+<ResponseField name="id" type="string">
+  The provider id.
+</ResponseField>
+
+<ResponseField name="kind" type="string">
+  `catalog` or `custom`.
+</ResponseField>
+
+<ResponseField name="name" type="string">
+  Display name.
+</ResponseField>
+
+<ResponseField name="ref" type="string">
+  How OpenCode names it in model refs, for example `vertex` for Google Vertex AI.
+</ResponseField>
+
+<ResponseField name="base_url" type="string">
+  The endpoint OpenCode is pinned to.
+</ResponseField>
+
+<ResponseField name="models" type="array">
+  The models you listed.
+</ResponseField>
+
+<ResponseField name="all_models" type="array">
+  Every model OpenCode lists for it: Vertex's picked families, then `models`.
+</ResponseField>
+
+<ResponseField name="has_key" type="boolean">
+  Whether a key or access token is stored.
+</ResponseField>
+
+<ResponseField name="key_preview" type="string">
+  Masked preview of the stored key.
+</ResponseField>
+
+<ResponseField name="access_token_expires_at" type="number">
+  When a pasted Vertex token stops working, in epoch seconds.
+</ResponseField>
+
+## Errors
+
+| Status | Cause |
+|--------|-------|
+| `400` | A `custom` id doesn't end in `-gw`, no models, a missing project or location, no Vertex credential, or the base URL changed without a key |
+| `403` | Not an owner or admin |
+| `404` | A `catalog` provider other than `google-vertex` |
+
+<RequestExample>
+```bash cURL
+curl -X PUT "https://app.runtm.com/api/cloud/organizations/org_abc123/opencode-providers/acme-gw" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "X-Organization-Id: org_abc123" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "kind": "custom",
+    "name": "Acme gateway",
+    "base_url": "https://llm.acme.com/v1",
+    "api_key": "acme-key-here",
+    "models": [{"id": "acme-large", "name": "Acme Large"}]
+  }'
+```
+
+```python Python
+import requests
+
+org_id = "org_abc123"
+
+resp = requests.put(
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/opencode-providers/google-vertex",
+    headers={"Authorization": "Bearer runtm_xxx", "X-Organization-Id": org_id},
+    json={
+        "kind": "catalog",
+        "project": "acme-ml-prod",
+        "location": "global",
+        "families": ["anthropic", "gemini"],
+        "service_account": "runtm-vertex@acme-ml-prod.iam.gserviceaccount.com",
+    },
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const orgId = "org_abc123";
+
+const resp = await fetch(
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/opencode-providers/acme-gw`,
+  {
+    method: "PUT",
+    headers: {
+      Authorization: "Bearer runtm_xxx",
+      "X-Organization-Id": orgId,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      kind: "custom",
+      name: "Acme gateway",
+      base_url: "https://llm.acme.com/v1",
+      api_key: "acme-key-here",
+      models: [{ id: "acme-large", name: "Acme Large" }],
+    }),
+  }
+);
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api providers opencode set acme-gw --kind custom --name "Acme gateway" \
+  --base-url https://llm.acme.com/v1 --api-key "$ACME_KEY" --model "acme-large=Acme Large"
+
+runtm-api providers opencode set google-vertex --kind catalog --project acme-ml-prod \
+  --location global --family anthropic --family gemini \
+  --service-account runtm-vertex@acme-ml-prod.iam.gserviceaccount.com
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "id": "acme-gw",
+  "kind": "custom",
+  "name": "Acme gateway",
+  "package": "@opencode/ai/providers/openai-compatible",
+  "base_url": "https://llm.acme.com/v1",
+  "ref": "acme-gw",
+  "project": null,
+  "location": null,
+  "families": [],
+  "service_account": null,
+  "access_token_expires_at": null,
+  "models": [{ "id": "acme-large", "name": "Acme Large" }],
+  "all_models": [{ "id": "acme-large", "name": "Acme Large" }],
+  "has_key": true,
+  "key_preview": "acme...here"
+}
+```
+</ResponseExample>

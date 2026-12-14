@@ -83,6 +83,19 @@ Every prompt, tool call, and deploy is priced and attributed:
 
 Cost data flows into [activity events](/cloud-api/activity/personal-activity) and aggregates into [metrics](/cloud-api/activity/team-summary). [Guardrails](/concepts/guardrails) can cap spend at any level.
 
+## Notifications
+
+Runtime emails people when something needs a human. Admins choose who gets each notification under **Settings > Notifications**, and can send a test or silence one for a while.
+
+| Notification | When it's sent | Who gets it |
+|---|---|---|
+| **New masking findings** | Sensitive data reached an agent and [Masking](/concepts/guardrails) doesn't cover it yet. One email per session and finding. | The people an admin subscribed, otherwise the org's admins and owners |
+| **Approval requested** | A run is waiting for a decision. | The people who can approve it |
+
+A masking finding stops alerting once it is handled: a mask rule covers it, its detector is turned on in Masking, or an admin clicks **Stop alerts** on the finding. A session's own secrets are always masked and never alert.
+
+The bell in the dashboard shows recent notifications, and the history lists the org's masking notifications. Click a row to read it, which marks it read for the whole org. **Open in Masking** jumps to the exact finding, with the session expanded.
+
 ## Real-time observability
 
 For live views into running sessions, use the [Collaboration WebSocket](/cloud-api/websockets/collaboration). It streams presence and prompt-status events as they happen, which is what powers the "X is prompting..." indicators in the dashboard.

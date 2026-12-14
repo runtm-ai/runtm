@@ -37,6 +37,45 @@ Roles affect two things:
 
 Members can't change or delete templates, agents, schedules, skills or sessions created by someone else unless their group owns them. Org admins can open any session by link for debugging.
 
+## Team settings
+
+**Settings > Team** has five tabs:
+
+| Tab | What it holds |
+|---|---|
+| **Members** | Invite people (paste a list of emails), change roles, remove members |
+| **Groups** | Create groups and add members and agents to them |
+| **SSO** | Single sign-on (admins only) |
+| **Access** | Require organization workspace (admins only) |
+| **General** | The org logo (admins), session data retention, and leaving or deleting the org |
+
+## Groups and ownership
+
+A group is a set of members (and agents) inside the org, such as Risk or Support. Admins create groups under **Settings > Team > Groups**.
+
+Templates, skills and agents can be **owned by a group**:
+
+- **Who can see and edit it.** An owned resource is visible only to that group's members, its creator and admins. Everyone else doesn't see it at all: lists skip it and a direct link returns not found.
+- **Approvals.** Approvals an agent asks for go to its owning group, unless the request names someone else.
+
+Set the owner on an agent under **Access control > Owning group**, and on a template or skill from its details.
+
+### Who may launch an agent
+
+Separately from ownership, **Who may launch this agent** decides who can start it from the dashboard, Home or an API key:
+
+- **By default, everyone in the org, and no agents.** One agent can't launch another until you name it here.
+- **Naming groups or agents closes it to exactly those.** An agent whose only caller is another agent can't be started by a person.
+- Channel triggers (Slack, Teams, email and the rest) are gated by their channel, not by this list.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api agents update <agent_id> --owner-team <group_id> --callable-by '{"humans":true,"groups":[],"agents":[{"agent_id":"<caller_agent_id>"}]}'
+```
+
+</Visibility>
+
 ### Require organization workspace
 
 Owners and admins can turn on **Require organization workspace** in **Settings → Team**. Members then can't switch to Personal mode or create another organization from the dashboard. API and CLI calls can still use personal scope.
@@ -86,6 +125,6 @@ See [Org Instructions](/cloud-api/context/org-instructions-get).
 
 ### Guardrails
 
-Org-wide limits and allowlist policies. Admins can restrict which models agents use, cap session durations, and define allowlists for deployments.
+Org-wide limits and allowlist policies. Admins can restrict which models agents use, cap session durations, define allowlists for deployments, and choose which sandbox providers the org may use (**Guardrails > Limits > Sandbox Providers**). See [Where runs execute](/concepts/sandboxes).
 
 See [Org Limits](/cloud-api/guardrails/org-limits-get) and [Allowlist Policy](/cloud-api/guardrails/allowlist-policy-get).

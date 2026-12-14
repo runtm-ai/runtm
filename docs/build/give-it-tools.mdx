@@ -225,7 +225,9 @@ Agent connections are exempt from the skill filter: they reach the agent's sessi
     </Visibility>
   </Step>
   <Step title="Pick a provider from the catalog">
-    **Add a provider** lists the built-in providers your org has not added yet: BigQuery, Datadog, Google Cloud, Notion, Phone, PostHog, Slack, Trigify and Zendesk. Pick one and click through to the credentials form.
+    **Add a provider** lists the built-in providers your org has not added yet: AWS, BigQuery, Datadog, Google Cloud, Google Workspace, Microsoft 365, Notion, Phone, PostHog, Slack, Trigify and Zendesk. Pick one and click through to the credentials form.
+
+    **AWS** gives the agent the AWS CLI and SDKs. Sign in with **IAM Identity Center**: Runtime shows a one-time code, you approve it in your AWS access portal, and the agent gets a profile for every account and role you can reach, with short-lived credentials that refresh themselves. Or paste an access key. An admin first forks the AWS provider to set your access portal's start URL.
 
     <Frame caption="The catalog. You fill in credentials after picking.">
       <img src="/images/dashboard/tools-catalog.png" alt="Add a provider dialog showing the built-in provider catalog" />
@@ -335,12 +337,13 @@ Anything outside the catalog becomes a custom provider. Stripe, Postgres, Snowfl
 
 <Steps>
   <Step title="Define the server">
-    In **Tools & MCP**, choose **MCP server**. For a local server give a command, ordered arguments and environment variables. For a remote server give the URL and headers, with transport `http` or `sse`. The definition is written verbatim into the harness's MCP configuration at session start.
+    In **Tools & MCP**, choose **MCP server**. Pick **Remote URL** and paste the server's URL, or **Local command** and paste the command that starts it. Runtime fills in the transport, name and display name (`sse` when the URL ends in `/sse`, otherwise `http`). Open **Advanced settings** to change the name, or to add headers or environment variables. Claude Code, Codex and OpenCode all get the server. The definition is written verbatim into the harness's MCP configuration at session start.
     <Visibility for="agents">
 
     ```text
-    cli: runtm-api mcp create --name <slug> --display-name "<Name>" --transport stdio --command npx --arg -y --arg <package>
-    cli: runtm-api mcp create --name <slug> --display-name "<Name>" --transport http --url https://<host>/mcp
+    cli: runtm-api mcp create https://<host>/mcp
+    cli: runtm-api mcp create -- npx -y <package>
+    cli: runtm-api mcp create --name <slug> --display-name "<Name>" --transport http --url https://<host>/mcp --header "X-Team=ops"
     ```
 
     </Visibility>

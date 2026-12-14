@@ -144,7 +144,7 @@ type scheduledAgentFlags struct {
 
 func (f *scheduledAgentFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.name, "name", "", "Display name")
-	cmd.Flags().StringVar(&f.cron, "cron", "", "5-field UTC cron, e.g. '0 18 * * 1' (Mondays 11am PT in winter)")
+	cmd.Flags().StringVar(&f.cron, "cron", "", "5-field UTC cron, e.g. '0 18 * * 1' (Mondays 10am PT in winter, 11am in summer)")
 	cmd.Flags().StringVar(&f.runAt, "run-at", "", "Run once at this time instead of on a cron: RFC3339 ('2026-07-04T16:30:00Z') or from now ('30m', '2h', '3d')")
 	cmd.Flags().StringVar(&f.visibility, "visibility", "", "Who sees the sessions each run launches: private (the owner, the default) or team")
 	cmd.Flags().StringVar(&f.resumeSession, "resume-session", "", "Session id of a conversation of the same roster agent to wake with the prompt, instead of starting a new session; a new one starts when that session has ended")
