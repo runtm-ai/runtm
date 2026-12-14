@@ -112,25 +112,30 @@ func newSessionPromptCancel(rt *Runtime) *cobra.Command {
 }
 
 func newSessionPromptRewind(rt *Runtime) *cobra.Command {
-	var toIndex int
+	var checkpoint string
 	cmd := &cobra.Command{
-		Use:   "prompt-rewind <session_id>",
-		Short: "Rewind history to a previous prompt (POST /api/sessions/{id}/prompt/rewind)",
-		Args:  cobra.ExactArgs(1),
+		Use:   "prompt-rewind <session_id> --checkpoint <checkpoint_id>",
+		Short: "Rewind the sandbox's files to a checkpoint (POST /api/sessions/{id}/prompt/rewind)",
+		Long: `Restores the files in a RUNNING sandbox to their state at a checkpoint.
+The conversation is kept; only file contents are reverted. A checkpoint is
+the id of a user message in a Claude Code transcript; the run streams one as
+a "checkpoint" event (metadata.checkpoint_id) on each turn, readable with
+'runtm-api session events <session_id>'.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if checkpoint == "" {
+				return fmt.Errorf("--checkpoint is required")
+			}
 			c, _, err := rt.Client()
 			if err != nil {
 				return err
 			}
-			body := map[string]any{}
-			if cmd.Flags().Changed("to-index") {
-				body["to_index"] = toIndex
-			}
+			body := map[string]any{"checkpoint_id": checkpoint}
 			resp, err := c.PostJSON("/sessions/"+url.PathEscape(args[0])+"/prompt/rewind", body)
 			return runJSON(rt, resp, err)
 		},
 	}
-	cmd.Flags().IntVar(&toIndex, "to-index", 0, "Rewind to prompt index (0-based)")
+	cmd.Flags().StringVar(&checkpoint, "checkpoint", "", "Checkpoint id to rewind the files to")
 	return cmd
 }
 
@@ -272,15 +277,19 @@ that want to defer auto-pause.`,
 
 func newSessionRunServer(rt *Runtime) *cobra.Command {
 	var (
-		port    int
-		command string
+		port        int
+		projectType string
+		workingDir  string
 	)
 	cmd := &cobra.Command{
 		Use:   "run-server <session_id>",
 		Short: "Start a dev server in the sandbox (POST /api/sessions/{id}/run-server)",
 		Long: `Starts (or restarts) the dev server. The server's port is exposed as a
-preview URL on the session detail. Without --command, the template's default
-start_cmd is used.`,
+preview URL on the session detail. The project type and port are detected
+from the files in --working-dir (default /home/user) unless given.
+
+  runtm-api session run-server <session_id>
+  runtm-api session run-server <session_id> --working-dir /home/user/my-repo --project-type node --port 5173`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, _, err := rt.Client()
@@ -291,15 +300,19 @@ start_cmd is used.`,
 			if port > 0 {
 				body["port"] = port
 			}
-			if command != "" {
-				body["command"] = command
+			if projectType != "" {
+				body["project_type"] = projectType
+			}
+			if workingDir != "" {
+				body["working_dir"] = workingDir
 			}
 			resp, err := c.PostJSON("/sessions/"+url.PathEscape(args[0])+"/run-server", body)
 			return runJSON(rt, resp, err)
 		},
 	}
-	cmd.Flags().IntVar(&port, "port", 0, "Override the port")
-	cmd.Flags().StringVar(&command, "command", "", "Override the start command")
+	cmd.Flags().IntVar(&port, "port", 0, "Port to run on (default: the project type's)")
+	cmd.Flags().StringVar(&projectType, "project-type", "", "Project type: node, static, or python (default: detected)")
+	cmd.Flags().StringVar(&workingDir, "working-dir", "", "Directory holding the project (default /home/user)")
 	return cmd
 }
 

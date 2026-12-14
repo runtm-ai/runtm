@@ -207,8 +207,9 @@ Follow [Define how it works](/build/how-it-works/overview): skill first, then in
        ids in the body. Then an Evidence section with every Stripe id and ledger row.
        Then one Recommended next step.
     6. Request an approval before posting the draft to the ticket:
-       runtm-approval request --kind customer_reply --message "Draft for <ticket> ready" --required-role admin --wait
-       Post only if the exit code is 0. Report the note if rejected.
+       runtm-approval request --kind customer_reply --message "Draft for <ticket> ready" --required-role admin
+       The run stops until a person decides, then resumes. Run the same request again:
+       post only if it exits 0. Report the note if rejected.
     ```
 
     `references/decline-codes.md` starts like this:
@@ -365,8 +366,8 @@ Follow [Add guardrails and approvals](/build/guardrails-and-approvals). Now that
 
     </Visibility>
   </Step>
-  <Step title="Keep the approval step in the runbook and resolve it from Sessions">
-    Step 6 of the skill already calls `runtm-approval request --kind customer_reply --required-role admin --wait`. Posting to Zendesk is a write the bot token allows, so this gate is what keeps the customer-facing action human. A pending request flips the run to `awaiting_approval`; an admin approves or rejects it on the session card or from the CLI. Approvals are not delivered to Slack.
+  <Step title="Keep the approval step in the runbook and resolve it">
+    Step 6 of the skill already calls `runtm-approval request --kind customer_reply --required-role admin`. Posting to Zendesk is a write the bot token allows, so this gate is what keeps the customer-facing action human. A pending request stops the run in `awaiting_approval`. Admins get an email and an Approve and Reject card in the Slack thread the run came from. They can also resolve it on the session card. The decision resumes the run.
 
     <Frame caption="A run that went through the approval gate carries the outcome on its session card.">
       <img src="/images/dashboard/session-awaiting-approval.png" alt="Sessions grid showing a run approved by an approver" />
@@ -375,7 +376,6 @@ Follow [Add guardrails and approvals](/build/guardrails-and-approvals). Now that
 
     ```text
     cli: runtm-api session approvals list <session_id>
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Evidence checked against the ledger"
     ```
 
     </Visibility>

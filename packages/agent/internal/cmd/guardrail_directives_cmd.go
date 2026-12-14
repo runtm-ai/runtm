@@ -64,22 +64,29 @@ under 'runtm-api guardrails allowlist get|set'.`,
 			singular: "hook",
 			family:   "hook",
 			typeName: "hook_v0",
-			short:    "Lifecycle hooks: run a script or prompt on agent events",
-			long: `Hooks run a command or inject a prompt at agent lifecycle events
-(PreToolUse, PostToolUse, UserPromptSubmit, Stop, SessionStart, ...). Hooks
-are directives, so they attach to templates, repos, or the whole org.
+			short:    "Lifecycle hooks: run a script, or have a model allow or block, on agent events",
+			long: `Hooks act at agent lifecycle events (PreToolUse, PostToolUse,
+UserPromptSubmit, Stop, SessionStart, ...). A command hook runs --script. A
+prompt hook has a model judge the event against --prompt and allow or block
+it (PreToolUse, PostToolUse, UserPromptSubmit, Stop and SubagentStop only).
+On PreToolUse, --commands limits a prompt hook to shell commands starting
+with those prefixes; every other call runs without a model call, and Codex
+only applies prompt hooks that name commands. Hooks are directives, so they
+attach to templates, repos, or the whole org.
 
   runtm-api guardrails hooks create --name lint-on-stop \
     --event Stop --script './scripts/lint.sh' --timeout 120
-  runtm-api guardrails hooks create --name guard-prompts \
-    --event UserPromptSubmit --hook-type prompt --prompt 'Never touch prod.'
+  runtm-api guardrails hooks create --name guard-deploys \
+    --event PreToolUse --hook-type prompt --prompt 'Block deploys to production.' \
+    --commands 'fly deploy' --commands 'kubectl apply'
 
 Hook names must be lowercase slugs (a-z, 0-9, hyphens).`,
 			contentFlags: func(c *cobra.Command, v *guardrailContentFlags) {
 				c.Flags().StringVar(&v.event, "event", "", "Lifecycle event: PreToolUse, PostToolUse, UserPromptSubmit, Notification, Stop, SubagentStop, SessionStart, SessionEnd, PreCompact")
-				c.Flags().StringVar(&v.hookType, "hook-type", "command", "Hook type: command (runs --script) or prompt (injects --prompt)")
+				c.Flags().StringVar(&v.hookType, "hook-type", "command", "Hook type: command (runs --script) or prompt (a model judges the event against --prompt and allows or blocks it)")
 				c.Flags().StringVar(&v.script, "script", "", "command hooks: the shell script to run")
-				c.Flags().StringVar(&v.prompt, "prompt", "", "prompt hooks: the text to inject")
+				c.Flags().StringVar(&v.prompt, "prompt", "", "prompt hooks: the rule the model judges by")
+				c.Flags().StringArrayVar(&v.commands, "commands", nil, "PreToolUse prompt hooks: a shell command prefix to judge, e.g. 'fly deploy' (repeatable, at most 20)")
 				c.Flags().StringVar(&v.matcher, "matcher", "", "Pre/PostToolUse: only fire for tools matching this pattern")
 				c.Flags().IntVar(&v.timeout, "timeout", 0, "Seconds before the hook is killed (1-600, default 30)")
 				c.Flags().BoolVar(&v.runAsync, "async", false, "command hooks on PostToolUse/Notification/Stop/SessionEnd: don't block the agent")
@@ -88,7 +95,7 @@ Hook names must be lowercase slugs (a-z, 0-9, hyphens).`,
 				touched := c.Flags().Changed("event") || c.Flags().Changed("script") ||
 					c.Flags().Changed("prompt") || c.Flags().Changed("matcher") ||
 					c.Flags().Changed("timeout") || c.Flags().Changed("async") ||
-					c.Flags().Changed("hook-type")
+					c.Flags().Changed("hook-type") || c.Flags().Changed("commands")
 				if !touched {
 					return nil, false, nil
 				}
@@ -104,6 +111,12 @@ Hook names must be lowercase slugs (a-z, 0-9, hyphens).`,
 				}
 				if v.matcher != "" {
 					content["matcher"] = v.matcher
+				}
+				if len(v.commands) > 0 {
+					if v.hookType != "prompt" || v.event != "PreToolUse" {
+						return nil, true, fmt.Errorf("--commands applies only to PreToolUse prompt hooks (--event PreToolUse --hook-type prompt)")
+					}
+					content["commands"] = v.commands
 				}
 				if c.Flags().Changed("timeout") {
 					content["timeout"] = v.timeout
@@ -168,6 +181,7 @@ type guardrailContentFlags struct {
 	matcher  string
 	timeout  int
 	runAsync bool
+	commands []string
 }
 
 type guardrailFamilySpec struct {

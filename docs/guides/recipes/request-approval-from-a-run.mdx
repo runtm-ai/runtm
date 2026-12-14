@@ -1,17 +1,16 @@
 ---
 title: "Request an approval from inside a run"
-description: "Make an agent stop at one step of its runbook and wait for a human to approve or reject before it continues, using the runtm-approval helper inside the sandbox. Read when a runbook reaches a customer-facing send, a refund, or a status change."
+description: "Make an agent stop at one step of its runbook until a human approves or rejects, then continue with the decision, using the runtm-approval helper inside the sandbox. Read when a runbook reaches a customer-facing send, a refund, or a status change."
 ---
 
 ## Outcome
 
-At the step you chose, the run pauses in `awaiting_approval`, a person approves or rejects it from the session card or the CLI, and the agent continues or stops according to the decision.
+At the step you chose, the run stops in `awaiting_approval` and the sandbox pauses. A person approves or rejects it, and Runtime resumes the conversation with the decision. The agent continues or stops accordingly.
 
 ## Before you start
 
-- The agent has a runbook skill; approvals are requested by the agent from inside the run, not configured as a policy. If the skill never calls `runtm-approval`, nothing waits.
-- Someone with the role you will require is watching **Sessions**, or the run will wait until `--timeout` expires.
-- The **Approvals** tab under **Settings > Guardrails** describes the concept but configures nothing.
+- The agent has a runbook skill. Something has to ask: either the skill calls `runtm-approval`, or an Approval hook under **Guardrails > Hooks** matches the tool call. Otherwise nothing waits.
+- Someone who can approve will see the request. Approvers get an email. The request also goes where the run started (Slack, Teams or Linear), and to the **For me** list under **Guardrails > Approvals**.
 
 ## Do it
 
@@ -20,22 +19,15 @@ At the step you chose, the run pauses in `awaiting_approval`, a person approves 
     In the runbook, mark the line after which a consequence happens: posting a draft back to the ticket, issuing a refund, changing an application status. The approval goes immediately before that line, with the evidence already written to a file the approver can open.
   </Step>
   <Step title="Add the request to the skill">
-    Write the call into `SKILL.md` at that step. `--wait` blocks until a person resolves it. Exit code 0 means approved, 1 means rejected, 4 means the wait timed out (2 is a usage error, 3 means the helper is not inside a Runtime session); on rejection the runbook must stop and report the note.
+    Write the call into `SKILL.md` at that step. Asking ends the run: the command exits 75, no later line runs, and the sandbox pauses until a person decides. The decision resumes the conversation, and the runbook makes the same request again. Then exit code 0 means approved (once) and 1 means rejected. On rejection the runbook must stop and report the note.
 
     ```bash
     runtm-approval request --kind customer_reply \
       --message "Draft reply to ticket #4821 is at drafts/4821.md. Approve to post it." \
-      --required-role admin --wait
+      --required-role admin
     ```
 
-    To request now and wait later, capture the id:
-
-    ```bash
-    APPROVAL_ID=$(runtm-approval request --kind customer_reply --message "Draft ready at drafts/4821.md")
-    runtm-approval wait "$APPROVAL_ID" --timeout 3600
-    ```
-
-    `--required-role <org-role>` or `--required-team <team-id>` restricts who may resolve it. Admins and owners always can. With neither flag, anyone with access to the session can.
+    `--required-role <org-role>` or `--required-team <team-id>` restricts who may resolve it. Admins and owners always can. With neither flag, anyone with access to the session can. Other exit codes: 2 is a usage error, 3 means the helper is not inside a Runtime session, and 5 means it could not reach Runtime (not a rejection).
 
     <Visibility for="agents">
 
@@ -57,28 +49,20 @@ At the step you chose, the run pauses in `awaiting_approval`, a person approves 
     </Visibility>
   </Step>
   <Step title="Resolve it">
-    Click **Approve** or **Reject** on the card, or resolve from the CLI with a note the agent will see.
-
-    <Visibility for="agents">
-
-    ```text
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Checked the ledger entry, post it"
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --reject --note "Wrong customer, re-run with the account id"
-    ```
-
-    </Visibility>
+    A person clicks **Approve** or **Reject**, with an optional note the agent will see. They can do it on the session card, in the **Approvals** inbox, or on the Slack or Teams card. In Linear, they reply in the agent session. An API key cannot resolve an approval (403), so an agent never approves its own request.
   </Step>
 </Steps>
 
 ## Verify
 
-`session approvals list` shows the request with its `kind`, `message`, `required_role` and `status`. After approval the session returns to `working` and the transcript continues past the step. After rejection the transcript shows the agent reporting the note and stopping.
+`session approvals list` shows the request with its `kind`, `message`, `required_role` and `status`. After approval the session resumes and the transcript continues past the step. After rejection the transcript shows the agent reporting the note and stopping.
 
 ## Gotchas
 
-- **Approvals are not delivered to Slack.** The person approving needs the dashboard or the CLI. Tell the on-shift approver where to look.
-- **No watcher, no progress.** A `--required-role` nobody on shift holds waits forever. Use `wait --timeout` so the run fails cleanly instead of idling.
-- **Instructions alone are not a gate.** "Ask before refunding" in the system prompt is advice. The `runtm-approval` call in the runbook is what blocks, and a deny rule on the refund command in step 6 of Build is what makes bypassing it impossible.
+- **One approval at a time.** A session has one open approval. A second request waits behind it instead of opening its own.
+- **No approver, no progress.** A `--required-role` nobody holds waits forever. Waiting is free because the sandbox is paused. Pass `--ttl <minutes>` if a stale request should expire.
+- **`--wait` no longer blocks.** It is accepted for older runbooks and ignored, as are `--timeout` and `--interval`. Do not write code after the request that assumes it returned a decision in the same run.
+- **Instructions alone are not a gate.** "Ask before refunding" in the system prompt is advice. The `runtm-approval` call in the runbook, or an Approval hook, is what stops the run, and a deny rule on the refund command in step 6 of Build is what makes bypassing it impossible.
 - **Approval is not permission.** An `ask` allowlist rule produces a harness permission prompt, not an approval record. Use approvals for decisions a person should own and see in the audit trail.
 
 <Card title="6. Add guardrails and approvals" icon="shield-halved" href="/build/guardrails-and-approvals">

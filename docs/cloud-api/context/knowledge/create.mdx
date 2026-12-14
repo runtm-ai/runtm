@@ -24,7 +24,7 @@ For OAuth-based providers, use the [OAuth Install](/cloud-api/context/knowledge/
 </ParamField>
 
 <ParamField body="scope" type="string" default="org">
-  `"org"` for a shared integration, `"personal"` for a user-scoped one, or `"agent"` for a connection that resolves only in sessions running as one roster agent. Sessions resolve one connection per provider in the order agent, then personal, then org; see [the credential hierarchy](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
+  `"org"` for a shared integration, `"personal"` for a user-scoped one, or `"agent"` for a connection that resolves only in sessions running as one roster agent. Members can only create `"personal"`; `"org"` and `"agent"` need an org admin or owner. A personal connection returns 403 when an admin turned personal connections off for the provider. Sessions resolve one connection per provider: personal first (only for a personal agent, Root, or a session with no agent; a team agent never uses one), then agent, then org; see [the credential hierarchy](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
 </ParamField>
 
 <ParamField body="agent_id" type="string">

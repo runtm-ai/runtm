@@ -15,7 +15,7 @@ Creates a named agent headlessly. Triggers (Slack, GitHub, Linear, Email) are bo
 </ParamField>
 
 <ParamField header="X-Organization-Id" type="string">
-  Organization ID. Omit for a personal agent.
+  Organization ID. Omit to create the agent in your own account, outside any organization.
 </ParamField>
 
 ## Request Body
@@ -50,6 +50,26 @@ Creates a named agent headlessly. Triggers (Slack, GitHub, Linear, Email) are bo
 
 <ParamField body="economics" type="object">
   Task values and budget. `budget.monthly_usd_cap` must be a number greater than or equal to zero when present.
+</ParamField>
+
+<ParamField body="personal" type="boolean">
+  `true` makes it a personal agent: its runs also use the personal tool and MCP connections of the person who launched them, on every channel. `false` (the default) makes it a team agent: runs use only the agent's own connections and the organization's, never a person's. CLI: `--personal`, `--no-personal`.
+</ParamField>
+
+<ParamField body="max_run_minutes" type="integer">
+  How long one run may take, in minutes (5 to 4320, which is 72 hours), whichever channel started it: Slack, Teams, Linear, GitHub, schedules or the API. Default 60. The sandbox provider may cap it lower. CLI: `--max-run-minutes`.
+</ParamField>
+
+<ParamField body="proactive" type="boolean">
+  `true` gives the agent a daily check-in and a memory. Claude Code and Codex agents in an organization only. CLI: `--proactive`.
+</ParamField>
+
+<ParamField body="checkin_cron" type="string">
+  5-field UTC cron for the daily check-in, read only when `proactive` turns on. At most once an hour. Default `0 16 * * *`. CLI: `--checkin-cron`.
+</ParamField>
+
+<ParamField body="memory" type="string">
+  Starting memory for a Proactive agent, as Markdown, at most 16,384 characters. CLI: `--memory-file`.
 </ParamField>
 
 ## Response

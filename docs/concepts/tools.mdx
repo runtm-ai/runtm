@@ -18,7 +18,7 @@ Every tool is made of up to three separate objects, and only one of them holds a
 | **Connection** | A set of credentials supplied against one provider or MCP server: an API key, OAuth token, service account file or saved browser login. Stored encrypted, with a `status` and a scope. The API never returns the secret, only `has_credentials` and `status`. | **Yes** | [`/api/knowledge/integrations`](/cloud-api/context/knowledge/create) for providers, `/api/agent-directives/{id}/connections` for MCP servers |
 | **Attachment** | Where a skill or MCP server loads: a template, a repo, or every repo in the org. | No | `/api/agent-directives/{id}/attachments` |
 
-One provider can have many connections, for example one per agent that uses it. Creating a provider attaches it nowhere and grants no credentials. Creating a connection does not by itself put the tool in a session either: an org-wide or personal connection reaches a template only when an attached skill lists the provider slug in `requires.integrations`. Agent-scoped connections skip that filter.
+One provider can have many connections, for example one per agent that uses it. Creating a provider attaches it nowhere and grants no credentials. Creating a connection does not by itself put the tool in a session either: an org-wide or personal connection reaches a template only when an attached skill lists the provider slug in `requires.integrations`. Agent-scoped connections skip that filter, and so do Root sessions, which load every tool and MCP server the person can use.
 
 When a provider is the right choice over an MCP server, the agent should reach the vendor through the first surface that covers the job: its **CLI** (installed with an `npm:` or `github:` mise spec), then its **SDK**, then its **HTTP API**, and a **browser** auth method only when the vendor has no programmatic access. See [How should the agent reach the vendor?](/build/give-it-tools#decide).
 
@@ -29,7 +29,7 @@ Every connection lives at one of three scopes. **Default to agent scope**, and u
 | Scope | Used by | Use it when |
 |---|---|---|
 | **Agent** (the default) | Only runs of that roster agent | Always, for any tool a roster agent uses. The agent gets its own identity and the narrowest grant its job needs, its actions are attributable to it, and revoking or rotating the key affects one agent only |
-| **Personal** | Only that person's private sessions: their DMs with an agent and the sessions they open from the dashboard. Never a team-visible run | The work must act as the person, such as their own calendar or inbox, or a person works interactively in a dashboard session, where agent connections never apply |
+| **Personal** | Only runs that act as that person: their dashboard sessions, Root, and personal agents they start. Never a team agent's run | The work must act as the person, such as their own calendar, inbox or Zendesk login, or a person works interactively in a dashboard session, where agent connections never apply |
 | **Org-wide** | Every session in the org whose template asks for the provider | Many agents and people genuinely need the same read-only access and a separate credential per agent is not practical. Keep it the least privileged credential in the org, because it is the floor every run falls back to |
 
 - Bad: "Connect Stripe org-wide so every agent can use it."
@@ -37,27 +37,40 @@ Every connection lives at one of three scopes. **Default to agent scope**, and u
 
 ## Which connection a run uses
 
-The rule behind everything below: **a personal credential is only ever used where no one else can see the session.** In practice that means a person's own DM with an agent, or their own dashboard session. Anywhere shared, the agent acts as itself.
+The rule behind everything below: **the kind of agent decides whether a person's credential is ever used**, not where the run happens.
 
-A run acts either **as the agent** or **for a person**, and that decides whether personal connections are ever considered.
-
-- **Team-visible runs act as the agent.** Anything an agent does in a shared place: a mention in a Slack channel or group DM, an email, a Linear or GitHub trigger, a schedule. Replies in the thread join the same run. These runs never use anyone's personal connection.
-- **Private sessions act for a person.** A DM with the agent, or a session someone opens from the dashboard. Only that person can see or use it, so their personal connections can fill in. Group DMs count as shared, not private. If a private session is later shared with the team, it stops being private, and personal connections no longer apply to it.
+- **Team agents act as themselves.** Every roster agent is a team agent unless someone turns on **Personal agent** in its settings. Its runs use the agent's own connection, then the org-wide one, and never anyone's personal connection: not in a channel, and not in a DM either. Who triggered the run never decides whose credential it uses.
+- **Personal agents act as the person who starts the run.** Turn on **Personal agent** on the agent (`"personal": true` in the API) when each person should reach a tool as themselves, for example their own Zendesk or calendar. A run uses that person's connection first, then the agent's, then the org-wide one, in a Slack channel as much as in a DM.
+- **Root is a personal agent.** Root always runs as the member who asks, including in Slack channels, and refuses a Slack mention from someone it cannot match to a member. Root sessions also load every tool and MCP server the person can use, in the background, without a skill asking for them. The **Connectors** menu under the prompt box shows what loaded and switches any of them off for that session.
+- **A session with no agent acts as the person.** A session someone opens from the dashboard, with an API key or from CI uses their personal connection, then the org-wide one.
 
 Runtime then picks one connection per provider, most specific first:
 
-1. **Agent.** The run belongs to a roster agent and that agent has a connection for the provider.
-2. **Personal, private sessions only.** The person in the session has a personal connection for it. Team-visible runs skip this step.
+1. **Personal**, only for a personal agent, Root or a session with no agent: the person has a personal connection for it.
+2. **Agent.** The run belongs to a roster agent and that agent has a connection for the provider.
 3. **Org-wide.** The org has one.
 4. **None.** The session manifest lists the tool as an unmet requirement, and the run starts anyway, then fails when it calls the vendor.
 
-This is the same rule GitHub follows. Tagged in a channel, an agent opens pull requests as its own GitHub App bot, not as the person who tagged it, and a reviewer agent reviews pull requests as its own account. In a DM, commits are authored as the person, with the agent as co-author.
+Credentials load for the person who started the session. A reply in the same Slack thread joins that run, so on a personal agent it runs with the first person's connections. Use a team agent for anything a whole channel talks to.
 
-A session opened from the dashboard runs as no agent, so agent connections never apply to it: it uses the person's personal connection, then the org-wide one. A Slack user with no Runtime account, and every email, WhatsApp or SMS sender, maps to the trigger's service user, which has no personal connections.
+This is the same rule GitHub follows. Tagged in a channel, a team agent opens pull requests as its own GitHub App bot, not as the person who tagged it, and a reviewer agent reviews pull requests as its own account.
+
+Slack matches the sender to a Runtime account by the email on their Slack profile. A team or personal agent falls back to the trigger's service user for a Slack user with no Runtime account, and for every email, WhatsApp or SMS sender; the service user has no personal connections. Root does not fall back: it asks for the person to be invited.
+
+An admin can turn personal connections off for any one tool or MCP server: open it under **Tools & MCP** and switch off **Allow personal connections**. Nobody can then connect it for themselves, and existing personal connections to it are ignored everywhere.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api tools personal-policy get
+cli: runtm-api tools personal-policy set
+```
+
+</Visibility>
 
 ## Examples
 
-The same agent and the same four runs, under four different setups. Only the connections change.
+The same agent and the same four runs, under four different setups. Only the connections and the kind of agent change.
 
 - **People:** Ana and Ben, both members of the org with Runtime accounts that match their Slack emails.
 - **Agent:** Deal Desk, a roster agent whose runbook skill requires `salesforce`.
@@ -67,7 +80,7 @@ The same agent and the same four runs, under four different setups. Only the con
   3. Ana DMs Deal Desk.
   4. Ben DMs Deal Desk.
 
-How to read the diagrams: the runs on the left are grouped into the team-visible box (runs 1 and 2, acting as the agent) and the private box (runs 3 and 4, acting for the person). Each arrow ends at the Salesforce credential the run receives, and its label is the lookup it went through. Credentials are coloured by the scope that owns them, the same colours as [Who the agent acts as](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy):
+How to read the diagrams: the runs on the left are grouped into the channel thread (runs 1 and 2, one run started by Ana) and the DMs (runs 3 and 4). Each arrow ends at the Salesforce credential the run receives, and its label is the lookup it went through. Credentials are coloured by the scope that owns them, the same colours as [Who the agent acts as](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy):
 
 | Colour | Meaning |
 |---|---|
@@ -78,15 +91,15 @@ How to read the diagrams: the runs on the left are grouped into the team-visible
 
 ### Example 1: only an agent connection
 
-Deal Desk has its own Salesforce connection: a dedicated integration user that can read opportunities and accounts and nothing else. Nobody has a personal key and there is no org-wide key. This is the recommended setup.
+Deal Desk is a team agent with its own Salesforce connection: a dedicated integration user that can read opportunities and accounts and nothing else. Nobody has a personal key and there is no org-wide key. This is the recommended setup.
 
 ```mermaid
 flowchart LR
-    subgraph TEAM["Team-visible · acts as the agent"]
+    subgraph TEAM["#sales thread · started by Ana"]
         R1["1 · Ana mentions the agent<br/>in the public channel"]
         R2["2 · Ben replies<br/>in Ana's thread"]
     end
-    subgraph PRIV["Private DM · acts for the person"]
+    subgraph PRIV["DMs"]
         R3["3 · Ana DMs the agent"]
         R4["4 · Ben DMs the agent"]
     end
@@ -104,7 +117,7 @@ flowchart LR
     linkStyle 0,1,2,3 stroke:#6d28d9,stroke-width:2px
 ```
 
-Every run uses the agent's key. The agent's connection is checked first and it exists, so whether the run is in a channel or a DM, and who asked, makes no difference. The agent's Salesforce actions are attributable to the agent, and rotating the key touches nothing else.
+Every run uses the agent's key, whether it is in a channel or a DM, and whoever asked. The agent's Salesforce actions are attributable to the agent, and rotating the key touches nothing else. Turning Deal Desk into a personal agent changes nothing here, because nobody has a personal key for it to prefer.
 
 The only run that misses is one not in the diagram: Ana opening a session from the template in the dashboard. That session runs as no agent, so the agent's key doesn't apply. If she needs Salesforce while testing, she gives herself a personal connection.
 
@@ -112,22 +125,26 @@ The only run that misses is one not in the diagram: Ana opening a session from t
 
 Ana connected her own Salesforce login. The agent has none and there is no org-wide key.
 
+As a team agent, Deal Desk never considers Ana's key, so all four runs go without Salesforce. Ana's key only works in her own dashboard sessions.
+
+Turn on **Personal agent** for Deal Desk and the runs act as whoever started them:
+
 ```mermaid
 flowchart LR
-    subgraph TEAM["Team-visible · acts as the agent"]
+    subgraph TEAM["#sales thread · started by Ana"]
         R1["1 · Ana mentions the agent<br/>in the public channel"]
         R2["2 · Ben replies<br/>in Ana's thread"]
     end
-    subgraph PRIV["Private DM · acts for the person"]
+    subgraph PRIV["DMs"]
         R3["3 · Ana DMs the agent"]
         R4["4 · Ben DMs the agent"]
     end
     PA(["Salesforce<br/>Ana's personal key"])
     NO(["No Salesforce"])
-    R1 -- "agent? no · personal skipped · org? no" --> NO
-    R2 -- "same run as 1" --> NO
-    R3 -- "agent? no · Ana? yes" --> PA
-    R4 -- "agent? no · Ben? no · org? no" --> NO
+    R1 -- "Ana? yes" --> PA
+    R2 -- "same run as 1" --> PA
+    R3 -- "Ana? yes" --> PA
+    R4 -- "Ben? no · agent? no · org? no" --> NO
     classDef run fill:#f4f4f5,stroke:#71717a,color:#18181b
     classDef personalKey fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-width:2px
     classDef none fill:#fff1f2,stroke:#be123c,color:#881337,stroke-dasharray:6 4
@@ -136,15 +153,11 @@ flowchart LR
     class NO none
     style TEAM fill:#faf5ff,stroke:#6d28d9,stroke-dasharray:4 4,color:#2e1065
     style PRIV fill:#fffbeb,stroke:#b45309,stroke-dasharray:4 4,color:#78350f
-    linkStyle 0,1,3 stroke:#be123c,stroke-dasharray:4 4
-    linkStyle 2 stroke:#b45309,stroke-width:2px
+    linkStyle 0,1,2 stroke:#b45309,stroke-width:2px
+    linkStyle 3 stroke:#be123c,stroke-dasharray:4 4
 ```
 
-Ana's key is used in exactly one place: her own DM. That is the only session that is both private and hers.
-
-In the channel, Ana tagged the agent, but the run is team-visible and acts as the agent, so her personal key is never considered, even though she started the thread. Ben's reply joins the same run and gets the same answer, so nobody can reach Ana's credential by replying in her thread. With no agent key and no org key, both runs go without Salesforce.
-
-Ben's DM is private but it is Ben's, and he has no key. Personal connections work for one person, in their own DMs, and nowhere else.
+Ana's key now works wherever Ana starts the run, channel included. Ben's reply joins Ana's run, so it also acts with Ana's Salesforce access: on a personal agent, anyone who can post in the thread borrows the starter's credentials. Ben's own DM uses Ben's connections, and he has none.
 
 ### Example 3: only an org-wide connection
 
@@ -152,19 +165,19 @@ The org has one Salesforce integration user shared by everyone. Neither the agen
 
 ```mermaid
 flowchart LR
-    subgraph TEAM["Team-visible · acts as the agent"]
+    subgraph TEAM["#sales thread · started by Ana"]
         R1["1 · Ana mentions the agent<br/>in the public channel"]
         R2["2 · Ben replies<br/>in Ana's thread"]
     end
-    subgraph PRIV["Private DM · acts for the person"]
+    subgraph PRIV["DMs"]
         R3["3 · Ana DMs the agent"]
         R4["4 · Ben DMs the agent"]
     end
     OK(["Salesforce<br/>org-wide key"])
     R1 -- "agent? no · org? yes" --> OK
     R2 -- "same run as 1" --> OK
-    R3 -- "agent? no · Ana? no · org? yes" --> OK
-    R4 -- "agent? no · Ben? no · org? yes" --> OK
+    R3 -- "agent? no · org? yes" --> OK
+    R4 -- "agent? no · org? yes" --> OK
     classDef run fill:#f4f4f5,stroke:#71717a,color:#18181b
     classDef orgKey fill:#18181b,stroke:#18181b,color:#fafafa,stroke-width:2px
     class R1,R2,R3,R4 run
@@ -174,28 +187,30 @@ flowchart LR
     linkStyle 0,1,2,3 stroke:#18181b,stroke-width:2px
 ```
 
-Every run falls through to the org key, so everything works. The cost is that the credential belongs to no one in particular: the agent's actions can't be told apart from anyone else's, and anyone in the org who launches a session from a template that requires `salesforce` gets the same access, whether or not they have Salesforce access themselves. If you use an org-wide key, make it the least privileged credential in the org.
+Every run falls through to the org key, so everything works, for a team agent and a personal one alike. The cost is that the credential belongs to no one in particular: the agent's actions can't be told apart from anyone else's, and anyone in the org who launches a session from a template that requires `salesforce` gets the same access, whether or not they have Salesforce access themselves. If you use an org-wide key, make it the least privileged credential in the org.
 
 ### Example 4: Ana's personal key plus an org-wide key, no agent key
 
 This is the setup orgs drift into: an org-wide key from early on, and a teammate who later connected their own key. The agent was never given one.
 
+As a team agent, Deal Desk ignores Ana's key and every run uses the org key, as in example 3. As a personal agent:
+
 ```mermaid
 flowchart LR
-    subgraph TEAM["Team-visible · acts as the agent"]
+    subgraph TEAM["#sales thread · started by Ana"]
         R1["1 · Ana mentions the agent<br/>in the public channel"]
         R2["2 · Ben replies<br/>in Ana's thread"]
     end
-    subgraph PRIV["Private DM · acts for the person"]
+    subgraph PRIV["DMs"]
         R3["3 · Ana DMs the agent"]
         R4["4 · Ben DMs the agent"]
     end
     PA(["Salesforce<br/>Ana's personal key"])
     OK(["Salesforce<br/>org-wide key"])
-    R1 -- "agent? no · personal skipped · org? yes" --> OK
-    R2 -- "same run as 1" --> OK
-    R3 -- "agent? no · Ana? yes" --> PA
-    R4 -- "agent? no · Ben? no · org? yes" --> OK
+    R1 -- "Ana? yes" --> PA
+    R2 -- "same run as 1" --> PA
+    R3 -- "Ana? yes" --> PA
+    R4 -- "Ben? no · agent? no · org? yes" --> OK
     classDef run fill:#f4f4f5,stroke:#71717a,color:#18181b
     classDef personalKey fill:#fef3c7,stroke:#b45309,color:#78350f,stroke-width:2px
     classDef orgKey fill:#18181b,stroke:#18181b,color:#fafafa,stroke-width:2px
@@ -204,24 +219,23 @@ flowchart LR
     class OK orgKey
     style TEAM fill:#faf5ff,stroke:#6d28d9,stroke-dasharray:4 4,color:#2e1065
     style PRIV fill:#fffbeb,stroke:#b45309,stroke-dasharray:4 4,color:#78350f
-    linkStyle 0,1,3 stroke:#18181b,stroke-width:2px
-    linkStyle 2 stroke:#b45309,stroke-width:2px
+    linkStyle 0,1,2 stroke:#b45309,stroke-width:2px
+    linkStyle 3 stroke:#18181b,stroke-width:2px
 ```
 
-The channel runs skip Ana's key and use the org key. Ben's DM has no personal key to use and also lands on the org key. Only Ana's DM uses her own key.
-
-So in the same week the agent can act with two credentials: the org key everywhere, and Ana's key when Ana DMs it. If the two keys have different permissions, what the agent can do in a DM depends on who is asking. Adding one agent connection makes all four runs use the agent's key, as in example 1, and Ana keeps her personal key for her dashboard sessions.
+So in the same week the personal agent acts with two credentials: Ana's key whenever Ana starts a run, and the org key for everyone else. If the two keys have different permissions, what the agent can do depends on who asked. That is the point of a personal agent; for a shared job, use a team agent with its own connection, as in example 1.
 
 ### At a glance
 
-| Run | Visibility | Agent only | Ana's personal only | Org-wide only | Ana's personal + org-wide |
-|---|---|---|---|---|---|
-| 1 · Ana mentions the agent in the public channel | Team | Agent key | **No Salesforce** | Org key | Org key |
-| 2 · Ben replies in Ana's thread | Team | Agent key | **No Salesforce** | Org key | Org key |
-| 3 · Ana DMs the agent | Private | Agent key | Ana's key | Org key | Ana's key |
-| 4 · Ben DMs the agent | Private | Agent key | **No Salesforce** | Org key | Org key |
+| Run | Agent only | Ana's personal only | Org-wide only | Ana's personal + org-wide |
+|---|---|---|---|---|
+| **Team agent**, any of runs 1 to 4 | Agent key | **No Salesforce** | Org key | Org key |
+| **Personal agent**, 1 · Ana mentions the agent in the public channel | Agent key | Ana's key | Org key | Ana's key |
+| **Personal agent**, 2 · Ben replies in Ana's thread | Agent key | Ana's key | Org key | Ana's key |
+| **Personal agent**, 3 · Ana DMs the agent | Agent key | Ana's key | Org key | Ana's key |
+| **Personal agent**, 4 · Ben DMs the agent | Agent key | **No Salesforce** | Org key | Org key |
 
-Give every roster agent its own connection for every tool it touches, so it always acts as itself. The multi-agent version of this, with two agents and a shared org key, is [Who the agent acts as](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
+Give every team agent its own connection for every tool it touches, so it always acts as itself. Make an agent personal only when each person must act as themselves. The multi-agent version of this, with two agents and a shared org key, is [Who the agent acts as](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
 
 ## Creating a connection
 
@@ -242,13 +256,16 @@ cli-verify: runtm-api tools list --provider <slug>
 
 </Visibility>
 
-MCP server connections have no link yet. Send the person to the server under **Tools & MCP** and ask them to click **Add connection**, choosing the agent scope there as well.
+MCP server connections have no `/connect` link yet. Send the person to the server under **Tools & MCP** and ask them to click **Add connection**, choosing the scope there. For an OAuth server, `runtm-api mcp connections oauth <server_id> --scope personal` prints a sign-in URL the person opens themselves, so the token still never passes through the agent.
 
 The full procedure, including custom providers and MCP servers, is [Give it tools](/build/give-it-tools).
 
 ## Permissions
 
-Tool endpoints require the `integrations:read` or `integrations:write` scope and an org-scoped API key. Any member of the org can create a tool connection. A personal connection is visible to, and changeable by, only its owner.
+Tool endpoints require the `integrations:read` or `integrations:write` scope and an org-scoped API key.
+
+- **Any member** can create a personal connection, to a tool or an MCP server, with any auth method including OAuth, unless an admin turned personal connections off for it. A personal connection is visible to, and changeable by, only its owner.
+- **Admins and owners** create org-wide and agent connections, set up an MCP server's OAuth app, and decide per tool or MCP server whether personal connections are allowed.
 
 ## Related
 

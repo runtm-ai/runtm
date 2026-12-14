@@ -21,7 +21,11 @@ import (
 //	GET  /api/sessions:search                              sessions:read
 //	GET  /api/sessions/{id}/grade                          activity:read
 //	GET  /api/sessions/{id}/approvals                      sessions:read
-//	POST /api/sessions/{id}/approvals/{approval_id}/resolve sessions:write
+//	GET  /api/approvals                                    sessions:read
+//	GET  /api/approvals/count                              sessions:read
+//	GET  /api/sessions/{id}/connectors                     sessions:read
+//	PATCH /api/sessions/{id}/connectors/{connector_id}     sessions:write
+//	POST /api/v0/sessions/{id}/harness-runs                sessions:prompt
 //	POST /api/sessions/{id}/skills                         sessions:write
 //	POST /api/sessions/{id}/mcps                           sessions:write
 //	GET  /api/sessions/{id}/tools                          sessions:read
@@ -37,6 +41,8 @@ func AddSessionOps(sessionCmd *cobra.Command, rt *Runtime) {
 		newSessionLoadMcps(rt),
 		newSessionLoadTools(rt),
 		newSessionTools(rt),
+		newSessionConnectors(rt),
+		newSessionHarnessRun(rt),
 	)
 	if fileCmd, _, _ := sessionCmd.Find([]string{"file"}); fileCmd != nil && fileCmd != sessionCmd {
 		fileCmd.AddCommand(
@@ -57,6 +63,8 @@ func newSessionSearch(rt *Runtime) *cobra.Command {
 		sources            []string
 		creators           []string
 		rosterAgents       []string
+		states             []string
+		modes              []string
 		includeOwn         bool
 		createdAfter       string
 		createdBefore      string
@@ -113,6 +121,12 @@ Without --team-mode only the key owner's sessions match; --team-mode
 			for _, v := range rosterAgents {
 				q.Add("roster_agent", v)
 			}
+			for _, v := range states {
+				q.Add("state", v)
+			}
+			for _, v := range modes {
+				q.Add("mode", v)
+			}
 			if createdAfter != "" {
 				q.Set("created_after", createdAfter)
 			}
@@ -157,6 +171,8 @@ Without --team-mode only the key owner's sessions match; --team-mode
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "Filter by source, e.g. web_ui, agents, slack, schedule (repeatable)")
 	cmd.Flags().StringArrayVar(&creators, "creator", nil, "Filter by creator user id (repeatable)")
 	cmd.Flags().StringArrayVar(&rosterAgents, "roster-agent", nil, "Filter by the roster agent a session ran as (agent id, repeatable)")
+	cmd.Flags().StringArrayVar(&states, "state", nil, "Filter by state: creating, running, paused, error, destroyed (repeatable)")
+	cmd.Flags().StringArrayVar(&modes, "mode", nil, "Filter by the last prompt's mode: plan or normal (repeatable)")
 	cmd.Flags().StringVar(&createdAfter, "created-after", "", "Created after (ISO date/datetime)")
 	cmd.Flags().StringVar(&createdBefore, "created-before", "", "Created before (ISO date/datetime)")
 	cmd.Flags().StringVar(&lastActivityAfter, "last-activity-after", "", "Last activity after (ISO date/datetime)")
@@ -200,21 +216,24 @@ see the aggregate with 'agents scorecard'.`,
 func newSessionApprovals(rt *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "approvals",
-		Short: "List and resolve a session's approval gates",
-		Long: `Autopilot runs can pause on an approval gate (a deploy, a spend, a
-guarded action) and wait for a human decision. Without these commands an
-unattended run that hits a gate simply stalls. List the gates, then resolve:
+		Short: "See the approval gates on runs",
+		Long: `A run that needs a person's decision (a deploy, a spend, a guarded action)
+asks for an approval and ends. A person approves or rejects it in Runtime,
+or where the run started (Slack, Teams, Linear), and approvers are emailed.
+The decision starts a fresh turn that carries it back to the run.
 
-  runtm-api session approvals list <session_id>
-  runtm-api session approvals resolve <session_id> <approval_id> --approve
-  runtm-api session approvals resolve <session_id> <approval_id> --reject --note "not this repo"
+An API key can read approvals but not decide them: a key a sandbox could
+hold must never approve its own request.
 
-Resolution is role-gated server-side: org admins and owners always can;
-otherwise the resolver must match the approval's required_role or belong to
-its required_team_id.`,
+  runtm-api session approvals list <session_id>      # one run's gates, newest first
+  runtm-api session approvals inbox                  # pending gates waiting on you
+  runtm-api session approvals inbox --requested-by-me
+  runtm-api session approvals count                  # how many wait on you`,
 	}
 	cmd.AddCommand(
 		newSessionApprovalsList(rt),
+		newSessionApprovalsInbox(rt),
+		newSessionApprovalsCount(rt),
 		newSessionApprovalsResolve(rt),
 	)
 	return cmd
@@ -236,40 +255,64 @@ func newSessionApprovalsList(rt *Runtime) *cobra.Command {
 	}
 }
 
-func newSessionApprovalsResolve(rt *Runtime) *cobra.Command {
-	var (
-		approve bool
-		reject  bool
-		note    string
-	)
+func newSessionApprovalsInbox(rt *Runtime) *cobra.Command {
+	var requestedByMe bool
 	cmd := &cobra.Command{
-		Use:   "resolve <session_id> <approval_id>",
-		Short: "Approve or reject a pending approval (POST .../approvals/{id}/resolve)",
-		Args:  cobra.ExactArgs(2),
+		Use:   "inbox",
+		Short: "Approvals across your runs (GET /api/approvals)",
+		Long: `Without flags: pending gates the key's owner may decide, because the gate
+asks their role or group, or names no approver on a run they can see.
+With --requested-by-me: every gate on their own runs, any status.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if approve == reject {
-				return fmt.Errorf("pass exactly one of --approve or --reject")
-			}
-			action := "approve"
-			if reject {
-				action = "reject"
-			}
-			body := map[string]any{"action": action}
-			if note != "" {
-				body["note"] = note
-			}
 			c, _, err := rt.Client()
 			if err != nil {
 				return err
 			}
-			path := "/sessions/" + url.PathEscape(args[0]) + "/approvals/" + url.PathEscape(args[1]) + "/resolve"
-			resp, err := c.PostJSON(path, body)
+			q := url.Values{}
+			if requestedByMe {
+				q.Set("view", "requested_by_me")
+			}
+			resp, err := c.Get("/approvals", q)
 			return runJSON(rt, resp, err)
 		},
 	}
-	cmd.Flags().BoolVar(&approve, "approve", false, "Approve the request")
-	cmd.Flags().BoolVar(&reject, "reject", false, "Reject the request")
-	cmd.Flags().StringVar(&note, "note", "", "Optional resolution note (max 512 chars)")
+	cmd.Flags().BoolVar(&requestedByMe, "requested-by-me", false, "Gates on your own runs, any status")
+	return cmd
+}
+
+func newSessionApprovalsCount(rt *Runtime) *cobra.Command {
+	return &cobra.Command{
+		Use:   "count",
+		Short: "How many approvals wait on you (GET /api/approvals/count)",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, _, err := rt.Client()
+			if err != nil {
+				return err
+			}
+			resp, err := c.Get("/approvals/count", nil)
+			return runJSON(rt, resp, err)
+		},
+	}
+}
+
+// newSessionApprovalsResolve is kept, hidden, so the old invocation explains
+// where to decide instead of failing as an unknown command. The API refuses
+// every API key here (403), so it never calls it.
+func newSessionApprovalsResolve(rt *Runtime) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:    "resolve <session_id> <approval_id>",
+		Short:  "Removed: approvals are decided by a person, not with an API key",
+		Hidden: true,
+		Args:   cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return fmt.Errorf("approvals are decided in Runtime (Approvals), or where the run started (Slack, Teams, Linear, or the approval email), not with an API key. List them with 'runtm-api session approvals inbox'")
+		},
+	}
+	cmd.Flags().Bool("approve", false, "")
+	cmd.Flags().Bool("reject", false, "")
+	cmd.Flags().String("note", "", "")
 	return cmd
 }
 

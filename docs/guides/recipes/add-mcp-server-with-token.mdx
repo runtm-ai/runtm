@@ -72,7 +72,7 @@ cli-verify: runtm-api session prompt <session_id> "List the tools exposed by the
 
 - **Secret in the directive.** An `--env STRIPE_SECRET_KEY=...` on the server definition bakes the key into every snapshot and shows it to anyone who can read the directive. Use a connection.
 - **Attached, rebuild not finished.** The server is attached but `attachments_changed_since_build` is true. Sessions still boot the old snapshot until the automatic rebuild finishes. Wait, and read the build logs if it stays true. Do not run `template build`.
-- **Scope mismatch.** A personal connection is used only for runs whose effective user is you. An agent run by someone else falls to the agent connection or the org-wide one, and if neither exists the server starts unauthenticated.
+- **Scope mismatch.** A personal connection is used only by personal agents (`personal: true`), Root, and sessions with no agent, and only when the run is yours. A team agent, the default, never uses a personal connection: it takes its agent connection, then the org-wide one. If neither exists the server starts unauthenticated.
 - **Provider or MCP server, not both.** If the same template also has a Stripe tool provider, the agent has two ways to reach Stripe. Pick the one the runbook uses.
 
 <Card title="3. Give it tools" icon="plug" href="/build/give-it-tools">

@@ -96,8 +96,8 @@ launch is refused with `APPROVAL_REQUIRED` until one exists.
 1. The calling run raises an approval on **its own** session — from inside the
    sandbox with the `runtm-approval` helper. There is no public endpoint that
    creates one; the API only lists and resolves.
-2. Someone in the required group resolves it — in the dashboard, or with
-   [Resolve Approval](/cloud-api/sessions/approvals-resolve). Find its id with
+2. Someone in the required group resolves it: in the dashboard, or on the Slack,
+   Teams or Linear surface the run came from. An API key cannot resolve it. Find its id with
    [List Approvals](/cloud-api/sessions/approvals-list) or
    `runtm-api session approvals list <parent-session-id>`.
 3. Retry the launch with that approval's id:

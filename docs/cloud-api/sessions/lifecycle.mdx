@@ -269,8 +269,14 @@ Triggers an idempotent maintenance pass that:
 
 This is the same job a scheduler runs periodically. Trigger it manually if
 you need to force cleanup ahead of schedule (for example, while migrating).
-The pass applies the standard platform retention policy: `90` days on the
-free plan, indefinite on paid plans (configured per session at pause time).
+The pass applies the paused-sandbox policy: `90` days on the free plan,
+indefinite on paid plans (configured per session at pause time).
+
+Separately, each organization keeps its sessions' data (transcripts and
+snapshots) for 180 days after the session was created, unless an admin sets
+another value (1 to 1095 days). Sessions with no organization are not purged. A session past that cutoff is purged even if it is paused,
+running or was used recently. Read or change it with
+`GET`/`PATCH /api/v1/session-retention` (`runtm-api session-retention get|set`).
 
 <Note>
   This is a maintenance trigger and is not required for normal operation - 

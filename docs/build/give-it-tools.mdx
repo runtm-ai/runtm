@@ -38,7 +38,7 @@ Pick the first surface that covers everything the job needs, and design the prov
 **Who else in the org gets these credentials?**
 
 - Default to an **agent-scoped** connection: it is used only when a session runs as that agent, it skips the skill filter, and rotating it touches one agent. Use a personal connection only when the work must act as a person, and an org-wide one only when many agents genuinely share one read-only credential.
-- An org-scoped connection is available to every template whose skills ask for it. A personal connection is available only to that person's private sessions: their DMs with an agent and the sessions they open from the dashboard. An agent-scoped connection is available only when a session runs as that agent.
+- An org-scoped connection is available to every template whose skills ask for it. A personal connection is available only to runs that act as that person: their dashboard sessions, Root, and runs they start on a personal agent. A team agent never uses one. An agent-scoped connection is available only when a session runs as that agent.
 - Bad: "Org-scoped Snowflake with the analytics service account, we already have it."
 - Good: "Agent-scoped Snowflake connection for the risk agent using a role that can read `fraud.alerts` and `fraud.attempts`."
 
@@ -85,7 +85,7 @@ The `/connect` link opens **Settings > Context > Tools & MCP** with the provider
 | `agent` | no | Roster agent id for an agent-scoped connection. Passing it alone implies `scope=agent` |
 | `method` | no | Auth method id from the provider schema, for example `oauth` or `api_credentials`. Defaults to the first method |
 
-Pass `agent=<agent_id>` whenever the connection is for a roster agent, which should be almost always. Use `scope=personal` or `scope=org` only when the job requires it. The link opens in the person's active organization, so hand it to someone who is working in the right org. It only fills in the form. The person still picks the credential, confirms any sharing warning, and clicks connect. MCP server connections have no link yet: send the person to the server under **Tools & MCP** and ask them to click **Add connection**.
+Pass `agent=<agent_id>` whenever the connection is for a roster agent, which should be almost always. Use `scope=personal` or `scope=org` only when the job requires it. The link opens in the person's active organization, so hand it to someone who is working in the right org. It only fills in the form. The person still picks the credential, confirms any sharing warning, and clicks connect. Members can only connect at personal scope; an agent or org link needs an admin to open it. MCP server connections have no link yet: send the person to the server under **Tools & MCP** and ask them to click **Add connection**, or, for an OAuth server, run `runtm-api mcp connections oauth <server_id> --scope personal` and hand them the sign-in URL it prints.
 
 `runtm-api tools create --credentials` exists for scripts a person runs themselves, such as CI or a bootstrap script reading from a secret manager. It is not for an agent relaying a secret it was handed.
 
@@ -106,7 +106,7 @@ Every connection, whether it belongs to a tool provider or to an MCP server, liv
 | Scope | Who can use it | Typical credential |
 |---|---|---|
 | **Agent** (default) | only sessions that run as that roster agent | the agent's own identity: a Zendesk token for the bot user, a Stripe key with the scopes that one job needs |
-| **Personal** | only that person's private sessions: DMs with an agent and dashboard sessions, never a team-visible run | the person's own login, so their actions are attributed to them |
+| **Personal** | only runs that act as that person: their dashboard sessions, Root, and runs they start on a personal agent; never a team agent's run | the person's own login, so their actions are attributed to them |
 | **Org-wide** | every session in the org whose template asks for the provider | a shared, least-privilege key: a restricted read-only Stripe key, a support mailbox token |
 
 Start every roster agent's tools at agent scope. Reach for personal when the work must be attributed to a person, and for org-wide only when a separate credential per agent is not practical.
@@ -138,39 +138,44 @@ flowchart TD
     class BEN1,ANA2 userNone
 ```
 
-Each level has its own colour: the organization is black, agents are violet, tools are green, people are amber. Solid nodes hold a credential. Dashed nodes hold none. The root holds the org-wide connections: a restricted read-only Stripe key and a read-only Snowflake role. For a run of an agent that touches a tool, start at that agent's tool node: if it is solid, the agent credential is used. Otherwise, only in a DM, if the person's leaf under it is solid, their personal credential is used. Otherwise the org-wide credential at the root is the floor.
+Each level has its own colour: the organization is black, agents are violet, tools are green, people are amber. Solid nodes hold a credential. Dashed nodes hold none. The root holds the org-wide connections: a restricted read-only Stripe key and a read-only Snowflake role. Both agents here are team agents. For a run of an agent that touches a tool, start at that agent's tool node: if it is solid, the agent credential is used. Otherwise the org-wide credential at the root is the floor. The people's leaves only count for a personal agent, where they win over the agent's node, and for sessions with no agent.
 
 ### How a run picks a credential
 
 When a session starts, Runtime resolves one connection per provider, walking the tree from the most specific scope outward:
 
-1. **Agent.** If the run is attributed to a roster agent and that agent has its own connection for the provider, it wins. Agent connections are never used by runs that are not that agent's.
-2. **Personal, private sessions only.** Otherwise, if the session is private (a DM with the agent, or a dashboard session) and its person has a personal connection for the provider, that is used. Team-visible runs skip this step.
+1. **Personal, only when the run acts as the person.** That is a personal agent, Root, or a session with no agent. If the person who started the session has a personal connection for the provider, it wins. A team agent skips this step.
+2. **Agent.** Otherwise, if the run belongs to a roster agent and that agent has its own connection for the provider, it is used. Agent connections are never used by runs that are not that agent's.
 3. **Org-wide.** Otherwise the org-wide connection is used.
 4. **Unmet.** If none exists, the provider shows up as an unmet requirement in the session manifest and the run starts without it.
 
 Two facts decide the outcome:
 
 - **Which agent the run belongs to.** A Slack mention, a DM, an email, a Linear assignment or a cron tick all run as the agent behind that trigger. A session someone opens from the dashboard runs as no agent, so agent connections never apply to it.
-- **Whether the session is team-visible or private.** A run the agent does in a shared place (a Slack channel or group DM, an email, a Linear or GitHub trigger, a schedule) is team-visible and acts purely as the agent: agent connection, then org-wide, never anyone's personal credential. This is the same rule GitHub follows: tagged in a channel, an agent opens pull requests as its own GitHub App bot, and a reviewer agent reviews as its own account. A DM with the agent is private to the person in it, so their personal connections can fill in where the agent has none, and on GitHub their commits are authored as them with the agent as co-author. Slack matches the DM sender to a Runtime account by email; a sender with no account falls back to the trigger's service user, which has no personal connections.
+- **Whether that agent is a team agent or a personal agent.** Agents are team agents unless **Personal agent** is on in their settings (`"personal": true` in the API). A team agent acts purely as itself everywhere, channel or DM: agent connection, then org-wide, never anyone's personal credential. This is the same rule GitHub follows: tagged in a channel, an agent opens pull requests as its own GitHub App bot, and a reviewer agent reviews as its own account. A personal agent acts as whoever starts the run, in a channel as much as in a DM. Root is always a personal agent. Where a run happens, channel or DM, no longer changes which credential it gets.
+
+Slack matches the sender to a Runtime account by the email on their Slack profile. For a sender with no account, a team or personal agent falls back to the trigger's service user, which has no personal connections; Root refuses the mention and asks for the person to be invited. A reply in a thread joins the run the first message started, with that person's credentials.
+
+An admin can switch off **Allow personal connections** on any tool or MCP server under **Tools & MCP**. Personal connections to it are then ignored everywhere and nobody can add one, so every run falls back to the agent and org-wide connections.
 
 ### The example, run through
 
-Northstar has two agents. Support Agent's runbook requires `zendesk` and `stripe`; Risk Agent's requires `stripe` and `snowflake`.
+Northstar has two team agents. Support Agent's runbook requires `zendesk` and `stripe`; Risk Agent's requires `stripe` and `snowflake`.
 
 | Run | Runs as | Effective user | First tool resolves to | Second tool resolves to |
 |---|---|---|---|---|
-| Ana mentions Support Agent in `#support` | Support Agent | Ana | Zendesk: **agent** token (wins over Ana's personal token) | Stripe: **org-wide** key (no agent key) |
-| Ana DMs Risk Agent | Risk Agent | Ana | Stripe: **agent** Radar key | Snowflake: **org-wide** role (no agent role, Ana has no personal role) |
-| Ben DMs Risk Agent | Risk Agent | Ben | Stripe: **agent** Radar key | Snowflake: **personal** role (Ben's own) |
+| Ana mentions Support Agent in `#support` | Support Agent | Ana | Zendesk: **agent** token (Ana's personal token is never considered) | Stripe: **org-wide** key (no agent key) |
+| Ana DMs Risk Agent | Risk Agent | Ana | Stripe: **agent** Radar key | Snowflake: **org-wide** role (no agent role) |
+| Ben DMs Risk Agent | Risk Agent | Ben | Stripe: **agent** Radar key | Snowflake: **org-wide** role (Ben's personal role is never considered) |
+| Ben DMs Risk Agent, with **Personal agent** on | Risk Agent | Ben | Stripe: **agent** Radar key (Ben has no personal Stripe key) | Snowflake: **personal** role (Ben's own) |
 | Ana opens a session from the Support template in the dashboard | no agent | Ana | Zendesk: **personal** token (agent credentials never apply) | Stripe: **org-wide** key |
 | A Slack user with no Runtime account mentions Support Agent | Support Agent | the trigger's service user | Zendesk: **agent** token | Stripe: **org-wide** key |
 
-Read the first and third rows together: in `#support` Ana's personal Zendesk token is never considered, because the run is team-visible, but in his DM Ben's personal Snowflake role fills the gap the agent leaves. If the agent must act as itself even in DMs, give it an agent connection for every provider it touches. Read the last row the same way: the org-wide credential is the floor everyone falls back to, so it should be the least privileged one in the tree.
+Read the third and fourth rows together: a DM alone does not let Ben's personal Snowflake role in. Only making Risk Agent a personal agent does, and then it does so in channels too. If each analyst must query Snowflake as themselves, that is the switch; if the agent must act as itself, give it an agent connection for every provider it touches. Read the last row the same way: the org-wide credential is the floor everyone falls back to, so it should be the least privileged one in the tree.
 
 ### Where each scope is set
 
-- **Org-wide and personal**: **Settings > Context > Tools & MCP**, connect the provider and pick **Teams** or **Personal**. Personal connections are visible only to their owner.
+- **Org-wide and personal**: **Settings > Context > Tools & MCP**, connect the provider and pick **Teams** or **Personal**. Any member can connect at personal scope; org-wide needs an admin. Personal connections are visible only to their owner.
   <Visibility for="agents">
 
   ```text
@@ -179,7 +184,7 @@ Read the first and third rows together: in `#support` Ana's personal Zendesk tok
   ```
 
   </Visibility>
-- **Agent**: in the same connect dialog choose the agent scope and pick the roster agent. Agent connections show the agent's avatar on the connection row. A `/connect` link with `agent=<agent_id>` opens the dialog already on the agent scope with that agent selected.
+- **Agent**: an admin, in the same connect dialog, chooses the agent scope and picks the roster agent. Agent connections show the agent's avatar on the connection row. A `/connect` link with `agent=<agent_id>` opens the dialog already on the agent scope with that agent selected.
   <Visibility for="agents">
 
   ```text
@@ -188,9 +193,17 @@ Read the first and third rows together: in `#support` Ana's personal Zendesk tok
   ```
 
   </Visibility>
-- **MCP servers** follow the same three scopes on their connection rows, with the same agent, then personal, then org order.
+- **MCP servers** follow the same three scopes and the same order on their connection rows. Members can add a personal connection to any MCP server, OAuth included.
+  <Visibility for="agents">
 
-Agent connections are the one scope exempt from the skill filter: they reach the agent's sessions whether or not an attached skill lists the provider in `requires.integrations`. Org-wide and personal connections still need a skill to ask for them.
+  ```text
+  cli: runtm-api mcp connections list <server_id>
+  cli-handoff: runtm-api mcp connections oauth <server_id> --scope personal
+  ```
+
+  </Visibility>
+
+Agent connections are exempt from the skill filter: they reach the agent's sessions whether or not an attached skill lists the provider in `requires.integrations`. Org-wide and personal connections still need a skill to ask for them, except in Root sessions, which load every tool and MCP server the person can use in the background. The **Connectors** menu under a Root session's prompt box lists them and switches any of them off for that session.
 
 ## Do it
 
@@ -333,7 +346,7 @@ Anything outside the catalog becomes a custom provider. Stripe, Postgres, Snowfl
     </Visibility>
   </Step>
   <Step title="Add a connection for its credentials">
-    Open the server and add a connection. Static kinds are `api_token`, `headers` and `env`. For servers that publish OAuth metadata, use the OAuth flow and the platform discovers the endpoints. If the server's sign-in provider doesn't register apps automatically (Okta, for example), an org admin sets up an OAuth app for it first: see [Connect an Okta-protected MCP server](/cloud-api/mcp/okta#connect-an-okta-protected-mcp-server). Scope the connection to the org, yourself, or one agent. Credentials on a connection are injected at session start and never baked into the template snapshot. Connections are managed in the dashboard and through the `/api/agent-directives/{id}/connections` endpoints; the CLI does not create them today.
+    Open the server and add a connection. Static kinds are `api_token`, `headers` and `env`. For servers that publish OAuth metadata, use the OAuth flow and the platform discovers the endpoints. If the server's sign-in provider doesn't register apps automatically (Okta, for example), an org admin sets up an OAuth app for it first: see [Connect an Okta-protected MCP server](/cloud-api/mcp/okta#connect-an-okta-protected-mcp-server). Scope the connection to yourself, or, as an admin, to the org or one agent. Credentials on a connection are injected at session start and never baked into the template snapshot. Connections are managed in the dashboard, through the `/api/agent-directives/{id}/connections` endpoints, and with `runtm-api mcp connections`.
   </Step>
   <Step title="Attach it to the template">
     Attach the server to the agent's template, to a repo, or org-wide. The template rebuilds by itself.
@@ -423,7 +436,8 @@ If step 4 fails while steps 1 to 3 pass, the connection was filtered out. Check 
 ## Gotchas
 
 - **Attached a moment ago.** The rebuild an attachment queues takes about a minute. Until it finishes, `attachments_changed_since_build: true` and new sessions boot the old set. Wait, then check again; if it stays `true`, read the build logs instead of running `template build`.
-- **Connected but not required.** An org or personal connection reaches a template only when an attached skill lists the provider in `requires.integrations`. The unmet requirement shows up in the session manifest as a warning and never blocks boot, so the agent starts and then fails when it calls the vendor.
+- **Connected but not required.** Outside Root sessions, an org or personal connection reaches a template only when an attached skill lists the provider in `requires.integrations`. The unmet requirement shows up in the session manifest as a warning and never blocks boot, so the agent starts and then fails when it calls the vendor.
+- **A team agent ignores personal connections.** A person connected their own key, but the run belongs to a team agent, so it never uses it. Give the agent its own connection, or turn on **Personal agent** if each person should act as themselves.
 - **Personal key on an org resource.** `runtm-api tools`, `mcp` and `template` commands need an org-scoped API key. `--org` cannot substitute for one. A personal key returns 403 or lists an empty set.
 - **MCP server without a connection.** The server definition is attached and appears in the harness configuration, but every call fails with an auth error because no connection was added. Add one and check it with the connection's test action.
 - **Write-capable credentials.** Nothing in the platform downgrades a credential. If you connect a full-access Stripe key, the agent has full access. Use the vendor's restricted keys and database roles, then add allowlist rules for defense in depth (see [Guardrails and approvals](/build/guardrails-and-approvals)).
