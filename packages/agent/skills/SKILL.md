@@ -38,7 +38,7 @@ An agent is built in six steps and the order matters. Steps 1 to 4 give it conte
 
 1. **Define the job**: roster agent with description, system instructions, default template, coding agent.
 2. **Measure success**: evaluation categories (when to use, pass or fail criteria, tags, human cost and time), monthly budget (observe-only). Without a category nothing is graded.
-3. **Give it tools**: the template carries tool providers, MCP servers, secrets, repos. Credentials resolve agent, then personal, then org-wide; give every roster agent its own agent-scoped connection unless the job requires otherwise.
+3. **Give it tools**: the template carries tool providers, MCP servers, secrets, repos. A team agent (the default) uses its own agent-scoped connection, then the org-wide one, never a person's; a personal agent, Root, or a session with no agent uses the person's own connection first. Give every roster agent its own connection (`tools create --scope agent --agent-id`, `mcp connections create --scope agent --agent-id`, admin) unless the job requires otherwise. Members connect as themselves with `--scope personal`, OAuth included (`mcp connections oauth`).
 4. **Define how it works**: a runbook skill, the instruction layers, a trigger pointed at a test channel or a disabled schedule.
 5. **Prove it works**: run seeded cases, read `session grade` and `agents scorecard`, tighten one thing at a time.
 6. **Add guardrails and approvals**: allow, ask, deny rules from observed commands, network rules, `runtm-approval` at the runbook step that must wait.

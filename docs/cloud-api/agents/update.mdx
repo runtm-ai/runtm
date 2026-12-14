@@ -62,12 +62,24 @@ All fields optional; omitted fields are unchanged.
   What the agent itself may do: `{"scopes": ["sessions:read"], "allowed_templates": ["<template name or id>"]}`. Scopes only narrow the agent's ceiling, and a launch from a template outside `allowed_templates` is refused. An unknown key or scope is a 422; `{}` lifts every restriction.
 </ParamField>
 
+<ParamField body="personal" type="boolean">
+  `true` makes it a personal agent: its runs also use the personal tool and MCP connections of the person who launched them, on every channel. `false` (the default) makes it a team agent: runs use only the agent's own connections and the organization's, never a person's. CLI: `--personal`, `--no-personal`.
+</ParamField>
+
+<ParamField body="max_run_minutes" type="integer">
+  How long one run may take, in minutes (5 to 4320, which is 72 hours), whichever channel started it: Slack, Teams, Linear, GitHub, schedules or the API. Default 60. The sandbox provider may cap it lower. CLI: `--max-run-minutes`.
+</ParamField>
+
 <ParamField body="proactive" type="boolean">
-  `true` gives the agent a daily check-in and a memory; `false` switches the check-in off. Claude Code and Codex agents only. CLI: `--proactive`, `--no-proactive`.
+  `true` gives the agent a daily check-in and a memory; `false` switches the check-in off. Claude Code and Codex agents in an organization only. CLI: `--proactive`, `--no-proactive`.
+</ParamField>
+
+<ParamField body="checkin_cron" type="string">
+  5-field UTC cron for the daily check-in, read only when this update turns `proactive` on. At most once an hour. Default `0 16 * * *`. CLI: `--checkin-cron`.
 </ParamField>
 
 <ParamField body="memory" type="string">
-  What a Proactive agent remembers between runs, as Markdown, at most 8 KB. An empty string clears it. CLI: `--memory-file`, `--clear-memory`.
+  What a Proactive agent remembers between runs, as Markdown, at most 16,384 characters. An empty string clears it. CLI: `--memory-file`, `--clear-memory`.
 </ParamField>
 
 ## Response

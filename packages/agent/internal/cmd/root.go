@@ -66,6 +66,10 @@ Docs: https://docs.runtm.com`,
 		NewGroupsCommand(rt),
 		NewDeploymentsCommand(rt),
 		NewGithubCommand(rt),
+		NewSupportCommand(rt),
+		NewWebhookTriggersCommand(rt),
+		NewEvalSettingsCommand(rt),
+		NewSessionRetentionCommand(rt),
 		NewDocsCommand(),
 	)
 	return rootBuild{cmd: root, rt: rt}

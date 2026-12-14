@@ -204,11 +204,12 @@ Read [Give it tools](/build/give-it-tools). None of the KYB vendors is a built-i
     </Visibility>
   </Step>
   <Step title="Connect Middesk at agent scope">
-    Connect the new provider and choose the agent scope, picking `Underwriting Agent`. An agent-scoped connection is used only by this agent's runs, so Middesk usage is attributed to the agent, and it reaches the agent's sessions without any skill having to require it. The CLI creates only org and personal connections, so this one is done in the dashboard. See [the credential hierarchy](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
+    Connect the new provider and choose the agent scope, picking `Underwriting Agent`. An agent-scoped connection is used only by this agent's runs, so Middesk usage is attributed to the agent, and it reaches the agent's sessions without any skill having to require it. Creating an agent-scoped connection takes an org admin. See [the credential hierarchy](/build/give-it-tools#who-the-agent-acts-as-the-credential-hierarchy).
 
     <Visibility for="agents">
 
     ```text
+    cli: runtm-api tools create --provider middesk --scope agent --agent-id <underwriting_agent_id> --auth-method <auth_method_id> --credentials "$(cat middesk-creds.json)"
     cli-verify: runtm-api tools list --provider middesk
     ```
 
@@ -275,8 +276,9 @@ Read [Define how it works](/build/how-it-works/overview). The runbook is a skill
        (Middesk `registrations`) and `owners`. Each mismatch becomes a flag.
     5. Fill references/memo-template.md. Every line of evidence carries a source.
     6. If a required document is missing, draft the request under "Document request".
-    7. Run `runtm-approval request --kind memo_attach --message "Memo for <application_id> ready" --required-team <underwriting_team_id> --wait`.
-       On exit 0, post the memo as the ticket reply. On exit 1, report the note and stop.
+    7. Run `runtm-approval request --kind memo_attach --message "Memo for <application_id> ready" --required-team <underwriting_team_id>`.
+       The run stops until a person decides, then resumes. Run the same request again:
+       on exit 0, post the memo as the ticket reply. On exit 1, report the note and stop.
     8. If a document request was drafted, run a second approval with `--kind document_request`.
        Never send it yourself; the approver sends it.
 
@@ -399,7 +401,6 @@ Read [Prove it works and iterate](/build/launch-and-iterate). No guardrail exist
     ```text
     cli: runtm-api session list
     cli: runtm-api session approvals list <session_id>
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Seeded case, memo checked"
     ```
 
     </Visibility>
@@ -525,22 +526,14 @@ Read [Add guardrails and approvals](/build/guardrails-and-approvals). Only now, 
     </Visibility>
   </Step>
   <Step title="Keep both approval gates in the runbook">
-    The skill already requests two approvals: `memo_attach` before the memo is posted to the ticket, and `document_request` before any request goes to the merchant. Both use `--required-team <underwriting_team_id>` so only underwriters can resolve them; admins and owners always can. Approvals are resolved on the session card or with the CLI, not in Slack or Linear.
+    The skill already requests two approvals: `memo_attach` before the memo is posted to the ticket, and `document_request` before any request goes to the merchant. Both use `--required-team <underwriting_team_id>` so only underwriters can resolve them; admins and owners always can. Underwriters get an email. They resolve on the session card, in the **Approvals** inbox, or on the Slack, Teams or Linear surface the run came from. An API key cannot resolve.
 
     ```bash
     runtm-approval request --kind memo_attach \
       --message "Memo for APP-4471 ready: approve with conditions, risk tier medium" \
-      --required-team <underwriting_team_id> --wait
+      --required-team <underwriting_team_id>
     ```
 
-    <Visibility for="agents">
-
-    ```text
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Memo checked against the registry filing"
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --reject --note "Wrong entity, re-run with the parent company id"
-    ```
-
-    </Visibility>
   </Step>
 </Steps>
 
@@ -560,7 +553,7 @@ Read [Add guardrails and approvals](/build/guardrails-and-approvals). Only now, 
 - **Schedules run in UTC.** `0 13 * * 1` is Monday 13:00 UTC all year; local time shifts with daylight saving.
 - **A periodic run with no post target is silent.** Set the Slack channel on the schedule or the summary is only visible under **Sessions**.
 - **Deny beats allow.** A deny pattern such as `curl*-X POST*api.middesk.com*` also matches the create-business call, and no allow rule can rescue it. If the runbook creates the business, narrow the deny to `api.middesk.com/v1/businesses/*` so the create path never matches a deny rule.
-- **Approvals with nobody watching wait forever.** Scope `--required-team` to the team that is on rotation, and give the runbook a `wait --timeout` so a run fails cleanly at end of day instead of idling.
+- **Approvals with nobody watching wait forever.** Waiting is free, because the sandbox is paused. Scope `--required-team` to the team that is on rotation, and pass `--ttl <minutes>` if a request should expire at end of day.
 
 <CardGroup cols={3}>
   <Card title="Payment support agent" icon="headset" href="/guides/payments/support-agent">

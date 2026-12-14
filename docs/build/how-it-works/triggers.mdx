@@ -1,11 +1,11 @@
 ---
 title: "Triggers"
-description: "Connect an agent to Slack, Linear, GitHub, Email, WhatsApp, SMS, a cron schedule, or the API, and understand what each trigger sends and how it replies. Read before `runtm-api agents create --type` or `runtm-api scheduled-agents create`."
+description: "Connect an agent to Slack, Microsoft Teams, Linear, GitHub, GitLab, Email, Google Workspace, WhatsApp, SMS, a webhook, a cron schedule, or the API, and understand what each trigger sends and how it replies. Read before `runtm-api agents create --type` or `runtm-api scheduled-agents create`."
 ---
 
 ## Outcome
 
-Your agent is reachable where the work already happens: a Slack mention, an assigned Linear issue, a pull request, an email to its own inbox, a phone number, or a clock. Every trigger launches a session from the agent's template, sends the event as the first prompt, and replies in the same place.
+Your agent is reachable where the work already happens: a Slack or Teams mention, an assigned Linear issue, a pull or merge request, an email to its own inbox, a phone number, an alert from another system, or a clock. Every trigger launches a session from the agent's template, sends the event as the first prompt, and replies in the same place.
 
 ## Decide
 
@@ -16,13 +16,13 @@ Your agent is reachable where the work already happens: a Slack mention, an assi
 
 **Does the event carry enough context?** A trigger sends the message text plus the event context fields you enable. If the agent needs a ticket ID, a customer ID or a transaction reference, it has to be in the message or reachable through a tool.
 
-**Who is allowed to talk to it?** Email, WhatsApp and SMS have sender allowlists. Slack and Linear are bounded by workspace membership. GitHub is bounded by the repos the App is installed on. Decide this before the first external message arrives.
+**Who is allowed to talk to it?** Email, WhatsApp and SMS have sender allowlists. Slack, Teams and Linear are bounded by workspace membership, and Slack emoji triggers can be limited to user groups. GitHub and GitLab are bounded by the repos or group the bot is installed on. A webhook only accepts deliveries that prove its secret. Decide this before the first external message arrives.
 
-**Is there an event source at all?** There is no inbound webhook trigger and no Zendesk, Intercom or Datadog trigger. The cards for those on the Integrations page are "Talk to the Team" placeholders. A support agent is reached through a Slack mention with the ticket link, an email forward, or a scheduled sweep that reads the queue through a tool.
+**Is there an event source at all?** Anything that can POST to a URL can start a run through a [webhook trigger](#do-it). The dialog has presets for Splunk, Salesforce, Datadog, Sentry and PagerDuty. There is no dedicated Zendesk or Intercom trigger, and the cards for those on the Integrations page are "Talk to the Team" placeholders. Point the tool's webhook at a webhook trigger, or have a scheduled sweep read the queue through a tool.
 
 ## How triggers relate to the agent
 
-A trigger is an integration row (a Slack app, a Linear bot, a GitHub App, an email inbox, a phone number) bound to the agent through `config.agent_id`. The agent is the source of truth: its name, description, avatar, system instructions, default template and coding agent fan out to every linked trigger when you save the profile. Each trigger can still override the template or model for itself, which is how one agent answers in Slack from one template and in Linear from another.
+A trigger is an integration row (a Slack app, a Teams bot, a Linear bot, a GitHub App, a GitLab bot, an email inbox, a Google Workspace user, a phone number, a webhook URL) bound to the agent through `config.agent_id`. The agent is the source of truth: its name, description, avatar, system instructions, default template and coding agent fan out to every linked trigger when you save the profile. Each trigger can still override the template or model for itself, which is how one agent answers in Slack from one template and in Linear from another.
 
 <Frame caption="The New Agent dialog ends on the Triggers step. Connect one now or add more later from the agent's settings.">
   <img src="/images/dashboard/new-agent-triggers.png" alt="New Agent dialog, Triggers step, listing Slack, Linear, GitHub, Email, WhatsApp, SMS and Voice rows" />
@@ -32,13 +32,17 @@ A trigger is an integration row (a Slack app, a Linear bot, a GitHub App, an ema
 
 | Trigger | Fires on | Agent receives | Replies | Per-trigger overrides |
 |---|---|---|---|---|
-| Slack | `@mention`, direct message, thread follow-up; optional new channel messages and bot messages | message text and earlier thread messages, with their files, plus enabled context fields (`channel_id`, `channel_name`, `user_id`, `user_name`, `user_real_name`, `user_tz`, `thread_ts`, `team_id`) | in the thread, with a "thinking" status while it works | template per channel, model, four launch toggles, hide footer, hide launch message |
+| Slack | `@mention`, direct message, thread follow-up, an emoji reaction you configure; optional new channel messages and bot messages | message text and earlier thread messages, with their files, plus enabled context fields (`channel_id`, `channel_name`, `user_id`, `user_name`, `user_real_name`, `user_tz`, `thread_ts`, `team_id`) | in the thread, with a "thinking" status while it works | template per channel, model, four launch toggles, hide footer, hide launch message, share files and images (new apps and Root start with all three on) |
+| Microsoft Teams | `@mention` in a channel or group chat, direct message, thread reply; optional new channel and bot messages | message text and files, plus enabled context fields (`team_name`, `channel_name`, `user_name`, `user_email`) | in the thread, as the agent's own Teams bot | template, model, the same launch toggles as Slack, Microsoft 365 access (mailbox, SharePoint sites and folders) |
 | Linear | issue assigned to the agent or mention | issue text plus context fields (`issue_identifier`, `issue_title`, `issue_url`, `team_key`, `team_name`, `project_name`) | as agent activities on the issue, streamed while it works | template per Linear team, model |
-| GitHub | review on assignment, ready for review, re-review requested, `@<app_slug>` comment mentions; optional filter label | issue or PR text plus context fields (`repo_full_name`, `issue_number`, `issue_title`, `issue_url`, `sender_login`, `head_branch`, `base_branch`) | as issue or PR comments from `<app_slug>[bot]` | template, model, mention prefix, filter label |
+| GitHub | review on assignment, ready for review, re-review requested, `@<app_slug>` comment mentions; optional filter label | issue or PR text plus context fields (`repo_full_name`, `issue_number`, `issue_title`, `issue_url`, `sender_login`, `head_branch`, `base_branch`) | as issue or PR comments from `<app_slug>[bot]` | template, model, mention prefix, filter label, started and completed messages |
+| GitLab | the same events as GitHub, on issues and merge requests | issue or MR text plus the same context fields | as comments from the agent's GitLab bot | the same as GitHub |
 | Email | a message to the agent's inbox at `<org>-<agent>@agents.runtm.com` | the email body | one reply in the same thread, no acknowledgment first, optional signature | sender allowlist, signature, rate limit (default 15 per hour) |
+| Google Workspace | new mail in the agent's own Gmail, a comment on a Doc you picked, an invite on a calendar you picked | the email, the comment thread, or the invite | a Gmail reply in the thread, or a reply in the comment thread. Invites get no reply | which sources are on, which calendars and files, the agent's Google scopes |
 | WhatsApp | a message to the agent's Vonage number | message text | a WhatsApp reply, conversation per sender | sender allowlist, ack, signature, rate limit |
 | SMS | a text to the agent's Vonage number | message text | a text reply, conversation per sender | sender allowlist, ack, signature, rate limit |
-| Scheduled | a 5-field cron expression, UTC | the prompt you wrote, verbatim, every tick | nothing unless you set a post target: one Slack channel, one email address, or one WhatsApp number | template, coding agent, model, visibility |
+| Webhook | a POST to the agent's webhook URL that proves its secret, and passes the phrase filters | the body, as JSON or text | nothing unless you set a Teams post target. A Proactive agent posts where its check-in posts | template, coding agent, repo, verification method, phrase filters, rate limit (default 60 per hour) |
+| Scheduled | a 5-field cron expression in UTC, or one time at a set minute | the prompt you wrote, verbatim, every tick | nothing unless you set one post target: a Slack channel, a Teams channel or group chat, an email address, or a WhatsApp number | template, coding agent, model, visibility |
 | API | your code creates a session and sends a prompt with an API key | whatever you send | whatever you read back | everything on the request |
 
 Voice provisions a number that is shared with the agent's SMS and WhatsApp triggers, but inbound calls are not answered yet. Do not plan a workflow around it.
@@ -68,6 +72,8 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
   <Step title="Slack: create the app for this agent">
     Click **Connect** on the Slack row. The dialog builds a Slack app from a manifest under your workspace, or you paste an App ID, an `xoxb-` bot token and the signing secret. Once connected, open the trigger's **Slack** tab and set the four launch toggles ("Auto-launch on new channel messages", "Auto-launch on bot channel messages", "Auto-reply to thread follow-ups", "Auto-launch on direct messages"), the default template, the **Event context** fields, and any **Channel → template overrides**.
 
+    **Emoji triggers** start the agent on a message someone reacts to. Pick the emoji (for example `:bug:`), write what the agent should do, and optionally limit the channels and **Who can trigger** (Slack user groups). The agent gets your instructions, the reacted message, its thread and a link back. Each message runs once per emoji, and a reaction in a thread the agent already owns becomes a follow-up.
+
     <Visibility for="agents">
 
     ```text
@@ -76,6 +82,12 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
     ```
 
     </Visibility>
+  </Step>
+
+  <Step title="Microsoft Teams: give the agent its own bot">
+    Click **Connect** on the Microsoft Teams row. A Microsoft admin signs in once with **Sign in with Microsoft**. Then name the agent's bot, and Runtime creates it in your Microsoft organization. Nothing is set up by hand in Azure. Add the app to the team from **Teams apps → Manage apps**, or upload it yourself. You can also paste your own Azure bot's ID, secret and tenant.
+
+    The **Teams** tab has the same launch toggles as Slack. Under **Microsoft 365 access**, give the agent its own mailbox and pick the SharePoint sites or folders it can reach, each **Read** or **Read and write**. Approval gates and scheduled results post in the Teams thread.
   </Step>
 
   <Step title="Linear: authorize the workspace">
@@ -92,7 +104,9 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
   </Step>
 
   <Step title="GitHub: create a customer-owned App">
-    Click **Create app** on the GitHub row. GitHub's manifest flow creates an App under your account or org and returns you to **Agents**. In the **GitHub** tab, enable `Code review on assignment`, `Review when ready for review`, `Re-review when review is re-requested`, `Comment mentions` with its `Mention prefix` (default `@<app_slug>`), and optionally a `Filter label` so the bot only acts on labeled pull requests.
+    Click **Create app** on the GitHub row. GitHub's manifest flow creates an App under your account or org and returns you to **Agents**. In the **GitHub** tab, enable `Code review on assignment`, `Review when ready for review`, `Re-review when review is re-requested`, `Comment mentions` with its `Mention prefix` (default `@<app_slug>`), and optionally a `Filter label` so the bot only acts on labeled pull requests. **Started message** and **Completed message** are on by default. Turn the completed one off for a review bot whose output is the review itself. Timeouts and errors still post.
+
+    Every GitHub run also gets the whole event as `GH_EVENT_*` environment variables (`GH_EVENT_HEAD_BRANCH`, `GH_EVENT_PR_NUMBER`, `GH_EVENT_HEAD_SHA`, `GH_EVENT_LABELS`, and more), so a Computer's startup script can check out the right branch. A fact that doesn't apply is left unset, so `[ -n "$GH_EVENT_HEAD_BRANCH" ]` tells you the run is on a pull request.
 
     <Visibility for="agents">
 
@@ -102,6 +116,10 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
     ```
 
     </Visibility>
+  </Step>
+
+  <Step title="GitLab: give the agent a GitLab bot">
+    An admin connects GitLab under **Settings → Integrations**. For self-hosted GitLab, enter your instance URL. Then click **Connect** on the agent's GitLab row and pick a group you own. Runtime creates the agent's bot (a service account in that group) and a group webhook. The bot pushes and comments as itself, and the trigger behaves like GitHub's: issues and merge requests, assignments, and comment mentions. Computers can also be built from GitLab repos.
   </Step>
 
   <Step title="Email: mint the inbox">
@@ -117,14 +135,51 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
     </Visibility>
   </Step>
 
+  <Step title="Google Workspace: give the agent its own Google account">
+    A Workspace admin signs in once under **Settings → Integrations**. Then an org admin adds the Google Workspace trigger from the agent's settings. Runtime creates a real user for the agent in your Workspace, which uses a paid seat. Authorize its scopes in Google Admin with the client ID the panel shows.
+
+    Under **Events**, switch on what the agent answers: new Gmail mail (replies need Gmail **All**), comments on the Docs files or shared drives you pick (replies need Drive **All**), and invites on the calendars you pick. Calendar invites start a run but get no reply. Runs are team-visible and keep one session per email thread or comment thread.
+
+    This trigger is only offered when your deployment has Google domain-wide delegation set up.
+  </Step>
+
   <Step title="WhatsApp or SMS: claim a number">
     Click **Add number** (WhatsApp) or **Get number** (SMS). Both share one Vonage number per agent. Set the sender allowlist in international format (`+1 415 738 6102`, or a prefix such as `+1415*`). WhatsApp additionally requires business account onboarding with Meta before messages flow.
 
     The CLI has no WhatsApp or SMS surface. Use the dashboard or `POST /api/cloud/v1/whatsapp` and `POST /api/cloud/v1/sms`.
   </Step>
 
+  <Step title="Webhook: let another system start a run">
+    Click **Connect** on the Webhook row. Pick a preset (Splunk, Salesforce, Datadog, Sentry, PagerDuty) or name your own, then choose how the sender proves itself:
+
+    | Verification method | The secret travels |
+    |---|---|
+    | `url_token` (default) | in the URL as `?token=`, for senders that can't set headers (Splunk, Salesforce) |
+    | `header_token` | in a header you name |
+    | `body_token` | in a JSON body field (a dotted path) |
+    | `hmac_sha256` | as a signature of the body in a header you name (Sentry, PagerDuty) |
+
+    Copy the URL. The secret is shown once, and **rotate** issues a new one. Deliveries go to `POST /api/v1/agents/{agent_id}/{slug}/events`, up to 256 KB, JSON or text. Salesforce Outbound Messages get the SOAP acknowledgment they expect. Send an `Idempotency-Key` header to deduplicate retries.
+
+    Use phrase filters to drop routine alerts before anything starts: **Only run when it contains** and **Skip when it contains** (up to 10 phrases each, case-insensitive, skip wins). The same filters apply to bot messages on a Slack trigger. People are never filtered. Set **Post results to Microsoft Teams** to post each run's result in a Teams channel. Runs are team-visible.
+
+    <Visibility for="agents">
+
+    ```text
+    cli: runtm-api webhook-triggers create --agent-id <agent_id> --name "Datadog alerts" --auth-method header_token --auth-header X-Runtm-Secret --skip-if-contains Recovered --template <template_id>
+    cli-verify: runtm-api webhook-triggers list
+    cli: runtm-api webhook-triggers rotate-secret <webhook_trigger_id>
+    ```
+
+    </Visibility>
+  </Step>
+
   <Step title="Scheduled: write the prompt, validate, then enable">
-    On **Agents**, open the **Scheduled** tab and click the new-schedule button. The dialog is prompt-first: `Name this scheduled agent`, the prompt ("Describe what the agent should do on each run…"), a run-as choice between `Harness` ("Pick the coding agent, model and template yourself") and `Agent` ("Run as a named agent, using its own harness and template"), the schedule popover (`Time of day` with frequency and timezone, or `Interval` presets), `Personal` or `Team` visibility, and an optional **Post** target: one Slack channel, one email address, or one WhatsApp number.
+    On **Agents**, open the **Scheduled** tab and click the new-schedule button. The dialog is prompt-first: `Name this scheduled agent`, the prompt ("Describe what the agent should do on each run…"), a run-as choice between `Harness` ("Pick the coding agent, model and template yourself") and `Agent` ("Run as a named agent, using its own harness and template"), the schedule popover (`Time of day` with frequency and timezone, or `Interval` presets), `Personal` or `Team` visibility, and an optional **Post** target: a Slack channel, a Teams channel or group chat, an email address, or a WhatsApp number (one per schedule).
+
+    The time zone you pick is turned into a UTC cron when you save. It keeps the same UTC instant, so the local clock time can shift by an hour when daylight saving changes. Re-save to re-sync.
+
+    A schedule can also run **one time**: it fires at its minute, then turns itself off. And it can **wake a conversation** instead of starting a new run: the prompt becomes the next message in that session, and the reply lands where the conversation lives, such as its Slack thread. An agent can set such a follow-up for its own conversation from inside a run. If the session has ended, a new run starts instead.
 
     Create it disabled, run it once, read the session, then enable. `run-now` executes the identical code path a cron tick takes, so a misconfigured schedule fails in front of you instead of silently at 03:00 UTC.
 
@@ -134,6 +189,7 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
     cli: runtm-api scheduled-agents create --name "<name>" --cron "0 * * * *" --prompt "<prompt>" --template <template_id> --agent claude-code --disabled --slack-integration <slack_integration_id> --slack-channel <channel_id>
     cli-verify: runtm-api scheduled-agents run-now <scheduled_agent_id>
     cli: runtm-api scheduled-agents update <scheduled_agent_id> --enabled
+    cli: runtm-api scheduled-agents create --run-at 2h --agent-id <agent_id> --resume-session <session_id> --prompt "Check that the deploy held and say so in one line"
     ```
 
     </Visibility>
@@ -153,7 +209,7 @@ Create the agent first, then attach triggers. Triggers created from the New Agen
   </Step>
 </Steps>
 
-<Frame caption="A scheduled agent is a prompt, a cron expression in UTC, a template, and at most one post target.">
+<Frame caption="A scheduled agent is a prompt, a schedule, a template, and at most one post target.">
   <img src="/images/dashboard/scheduled-agents-new.png" alt="New scheduled agent dialog with prompt, run-as mode, schedule popover and post target" />
 </Frame>
 
@@ -181,15 +237,19 @@ One agent can start another. There is no dedicated trigger for it: the parent ru
 
 - **Trigger with no template.** A trigger whose agent has no `default_template` launches from the base image with none of your tools or skills. Set the template on the agent profile first.
 - **Schedule enabled without a run.** An enabled schedule that was never validated with `run-now` fails at its first tick where nobody is watching. Create disabled, run once, then enable.
-- **Cron is UTC.** There is no per-agent time zone. `0 18 * * 1` is Mondays 11:00 Pacific in winter and 10:00 in summer.
+- **Cron runs in UTC.** The dashboard's time zone picker only converts your local time to a UTC cron when you save; it doesn't follow daylight saving. Through the API and CLI you write the UTC cron yourself: `0 18 * * 1` is Mondays 10:00 Pacific in winter and 11:00 in summer.
+- **No Enabled switch on a Slack trigger.** Pausing or disabling the agent stops all of its triggers. An app that was uninstalled or switched off earlier shows **Turn it on** in its settings.
+- **Whose credentials a Slack run uses depends on the agent, not the channel.** A team agent uses its own and the org's connections, even in a DM. A personal agent, and Root, use the connections of the person who started the run. See [Which connection a run uses](/concepts/tools#which-connection-a-run-uses).
 - **Context fields are launch-only.** Slack event context is appended when a new session launches, not on thread follow-ups.
 - **Slack files have limits.** Images (PNG, JPEG, GIF, WebP), plain text, Markdown, CSV, JSON, PDF, Word, Excel and PowerPoint files reach the agent, up to 5 per launch or follow-up and 10 MB each. PDF and Office files are saved in the sandbox and the prompt lists their paths. A file that doesn't arrive stays in the prompt marked `not delivered`, with the reason. A Slack app connected with your own bot token needs the `files:read` scope, or every download fails.
 - **Email has no acknowledgment.** By design the agent sends one reply when it finishes. Set expectations with senders, or use Slack where a thinking status is shown.
 - **Rate limits are per trigger.** Each integration row has `rate_limit_per_hour`. A busy channel hitting the cap drops launches until the window resets.
-- **Reply backstop covers Slack and schedules only.** If the delivery task dies mid-run, the reaper reposts the result for Slack and scheduled triggers. Linear, GitHub, Email, WhatsApp and SMS replies are not retried.
+- **Reply backstop covers Slack and schedules only.** If the delivery task dies mid-run, the reaper reposts the result for Slack and scheduled triggers. Other triggers' replies are not retried.
+- **A webhook run has nowhere to reply by default.** Set a Teams post target, or have the agent post through a tool. Its runs still show under **Runs**.
+- **Teams posts in group chats differently.** A schedule posting to a Teams channel opens a new thread. In a group chat, the result is a message in the chat itself.
 - **Delete triggers before the agent.** Deleting a roster agent with linked triggers fails; remove or reassign the triggers first.
 - **Slack needs the org's Slack app configuration token first.** It is set once in the dashboard and has no CLI equivalent; a bare 400 on creating a Slack trigger is almost always this.
-- **Slack, GitHub and managed Linear finish in a browser.** Only Email and manual Linear (a personal API key plus a service user) are fully headless. Unattended setups should prefer Email or a schedule and hand the browser step to a person.
+- **Slack, Teams, GitHub, GitLab, Google Workspace and managed Linear finish in a browser.** Email, webhooks and manual Linear (a personal API key plus a service user) are fully headless. Unattended setups should prefer those or a schedule and hand the browser step to a person.
 - **A trigger not bound to the roster agent carries none of its identity.** The binding is `config.agent_id`. Email takes `--agent-id` at create; other triggers are bound by editing their config.
 - **Trigger updates are partial patches.** Only the flags or config keys you pass change; `config` merges server-side, so a one-key change never clobbers `triggers` or `channel_template_map`.
 - **Deleting the roster row while a trigger still points at it does not stick.** The trigger's lazy sync recreates it. Delete or reassign the triggers first.

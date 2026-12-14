@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
@@ -112,7 +114,7 @@ func TestCheckFlagsForModeRejectsMismatchedFlags(t *testing.T) {
 	mk := func() *cobra.Command {
 		c := &cobra.Command{Use: "x"}
 		c.Flags().String("instructions", "", "")
-		c.Flags().String("model", "", "")
+		c.Flags().String("rate-limit", "", "")
 		return c
 	}
 
@@ -126,7 +128,7 @@ func TestCheckFlagsForModeRejectsMismatchedFlags(t *testing.T) {
 	}
 
 	c = mk()
-	_ = c.Flags().Set("model", "opus")
+	_ = c.Flags().Set("rate-limit", "20")
 	if err := checkFlagsForMode(c, ""); err == nil {
 		t.Error("integration-only flag without --type should error")
 	}
@@ -146,7 +148,7 @@ func TestSessionOpsSubcommands(t *testing.T) {
 		}
 	}
 	approvals := findSub(t, session, "approvals")
-	for _, name := range []string{"list", "resolve"} {
+	for _, name := range []string{"list", "inbox", "count"} {
 		if !hasSub(approvals, name) {
 			t.Errorf("session approvals is missing %q", name)
 		}
@@ -159,19 +161,24 @@ func TestSessionOpsSubcommands(t *testing.T) {
 	}
 }
 
-func TestApprovalsResolveRequiresExactlyOneDecision(t *testing.T) {
-	run := func(args ...string) error {
-		cmd := newSessionApprovalsResolve(newTestRuntime())
-		cmd.SetArgs(args)
-		cmd.SilenceErrors = true
-		cmd.SilenceUsage = true
-		return cmd.Execute()
+func TestApprovalsResolveRefusesWithoutCallingTheAPI(t *testing.T) {
+	// The API answers 403 to every key, so the command explains where to
+	// decide instead of making the call.
+	called := false
+	rt, _ := shareRuntime(t, func(w http.ResponseWriter, r *http.Request) { called = true })
+	cmd := newSessionApprovalsResolve(rt)
+	cmd.SetArgs([]string{"sess-1", "app-1", "--approve"})
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "not with an API key") {
+		t.Errorf("err = %v, want the not-with-an-API-key explanation", err)
 	}
-	if err := run("sess-1", "app-1"); err == nil {
-		t.Error("neither --approve nor --reject should error")
+	if called {
+		t.Error("resolve should not call the API")
 	}
-	if err := run("sess-1", "app-1", "--approve", "--reject"); err == nil {
-		t.Error("both --approve and --reject should error")
+	if !cmd.Hidden {
+		t.Error("resolve should be hidden from help")
 	}
 }
 

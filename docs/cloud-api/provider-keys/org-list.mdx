@@ -1,0 +1,103 @@
+---
+title: "List Org Provider Keys"
+api: "GET /api/organizations/{org_id}/provider-keys"
+description: "Every provider's org key status in one call, with the key the caller would get."
+---
+
+Returns one row per provider: whether the organization has a key, its policy, and which key the caller would get once the org and personal keys are resolved. Keys themselves are never returned.
+
+Covers `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot`, `glm-bedrock` and `kimi-bedrock`. Any member of the organization can read it.
+
+<Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
+
+<ParamField path="org_id" type="string" required>
+  The organization ID.
+</ParamField>
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. `Authorization: Bearer runtm_xxx`
+</ParamField>
+
+<ParamField header="X-Organization-Id" type="string" required>
+  Must match the `org_id` path parameter.
+</ParamField>
+
+<ResponseField name="provider_keys" type="array">
+  One entry per provider, with the fields of [Get Org Provider Key](/cloud-api/provider-keys/org-get) plus `resolved`.
+
+  <Expandable title="resolved">
+    <ResponseField name="has_key" type="boolean">
+      Whether any key resolves for the caller.
+    </ResponseField>
+    <ResponseField name="source" type="string">
+      Where it comes from: `org`, `user_org` (the caller's key in this org), `user` (their key outside any org) or `none`.
+    </ResponseField>
+    <ResponseField name="key_preview" type="string">
+      Masked preview of the key that wins.
+    </ResponseField>
+    <ResponseField name="region" type="string">
+      AWS region saved with that key. Bedrock-backed providers only.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-keys" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "X-Organization-Id: org_abc123"
+```
+
+```python Python
+import requests
+
+org_id = "org_abc123"
+
+resp = requests.get(
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/provider-keys",
+    headers={"Authorization": "Bearer runtm_xxx", "X-Organization-Id": org_id},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const orgId = "org_abc123";
+
+const resp = await fetch(
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/provider-keys`,
+  {
+    headers: { Authorization: "Bearer runtm_xxx", "X-Organization-Id": orgId },
+  }
+);
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api providers org list
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "provider_keys": [
+    {
+      "organization_id": "org_abc123",
+      "provider": "gemini",
+      "has_key": true,
+      "key_preview": "AIza...org1",
+      "policy": "enforced",
+      "updated_at": "2026-12-01T14:00:00Z",
+      "region": null,
+      "resolved": {
+        "provider": "gemini",
+        "has_key": true,
+        "source": "org",
+        "key_preview": "AIza...org1",
+        "region": null
+      }
+    }
+  ]
+}
+```
+</ResponseExample>

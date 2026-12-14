@@ -9,7 +9,9 @@ keywords: ["memory", "persistent memory", "notion", "confluence", "playbook", "k
 
 Each run of the agent starts by reading two pages: a **playbook** your team owns and a **memory** page the agent maintains. Before it finishes, the agent appends a dated entry to the memory page. The next run, from any trigger and in any fresh session, starts with what the previous runs learned.
 
-This is the recommended way to give an agent memory. Sessions are disposable and every run boots from a clean template snapshot, so anything written only inside the sandbox is gone when the session ends. A wiki page keeps that memory outside the sandbox. People can read and correct it in the tool they already use, and it is versioned there, without a PR or a template rebuild. If the memory has to live in git, see [Agent that opens a PR on your GitHub repo](/guides/recipes/repo-agent-opens-prs).
+For most agents, start with the built-in memory: switch on [Proactive](/build/how-it-works/proactive) and the agent keeps a `MEMORY.md` that its daily check-in maintains and every run reads. Use a wiki page instead when your team already keeps the playbook there, wants to edit the memory in that tool, or needs more than the built-in file holds.
+
+Sessions are disposable and every run boots from a clean template snapshot, so anything written only inside the sandbox is gone when the session ends. A wiki page keeps that memory outside the sandbox. People can read and correct it in the tool they already use, and it is versioned there, without a PR or a template rebuild. If the memory has to live in git, see [Agent that opens a PR on your GitHub repo](/guides/recipes/repo-agent-opens-prs).
 
 ## Before you start
 

@@ -124,31 +124,31 @@ Org limits are separate from guardrail content. Under **Guardrails → Limits** 
   </Step>
 
   <Step title="Put approvals in the runbook">
-    Approvals are not a policy you configure; the agent requests one from inside the run when its instructions or a skill say a step needs sign-off. The `runtm-approval` helper is on the sandbox PATH and authenticates with the session's key. Write the call into the skill at the exact step that must wait.
+    An approval stops the run until a person signs off. There are two ways to ask for one.
+
+    - **In the runbook.** The agent calls `runtm-approval request` at the exact step that must wait. The helper is on the sandbox PATH and authenticates with the session's key.
+    - **With an Approval hook.** Under **Guardrails > Hooks**, an Approval hook stops matching tool calls before they run. It matches either text the call contains, or a plain-English **When to ask** rule such as "writes to Salesforce". With a rule, a small model on the org's own key decides per call whether a person is asked. The model never approves anything, and if it fails, the person is asked.
 
     ```bash
     runtm-approval request --kind customer_reply \
       --message "Draft reply to ticket #4821 ready at drafts/4821.md" \
-      --required-role admin --wait
+      --required-role admin
     ```
 
-    `--wait` blocks until a human resolves the request. Exit code 0 means approved, 1 means rejected. On rejection the agent must not proceed and should report the resolution note. `--required-role <org-role>` or `--required-team <team-id>` restricts who can approve; admins and owners always can. To request now and wait later:
+    Asking ends the run. The command exits 75, nothing after it runs, and the sandbox pauses. When a person decides, Runtime resumes the conversation with the decision. The runbook then makes the same request again: an approved one exits 0 once, and a rejected one exits 1. On rejection the agent must not proceed and should report the resolution note.
 
-    ```bash
-    APPROVAL_ID=$(runtm-approval request --kind customer_reply --message "Draft ready")
-    runtm-approval wait "$APPROVAL_ID" --timeout 3600
-    ```
+    `--required-role <org-role>` or `--required-team <team-id>` restricts who can approve. Admins and owners always can. Approvals do not expire unless you pass `--ttl <minutes>`. One approval is open per session at a time; a second request waits behind it. `--wait`, `--timeout` and `--interval` are still accepted but ignored: a request never blocks.
   </Step>
 
-  <Step title="Resolve approvals from the Sessions board">
-    A pending request flips the session to `awaiting_approval` and shows **Approve** and **Reject** inline on the session card, with the request message in the tooltip. Sessions waiting on a person sit in their own Kanban column. Approvals are not delivered to Slack; the person approving needs the dashboard or the CLI.
+  <Step title="Resolve approvals where the person is">
+    A pending request flips the session to `awaiting_approval`. The people who can approve it get an email. The request also goes where the run started: an Approve and Reject card in the Slack thread or Teams conversation, or a question in the Linear agent session. In the dashboard, the session card shows **Approve** and **Reject** inline, and **Guardrails > Approvals** is an inbox with **For me** and **Requested by me**.
+
+    Only a person resolves an approval: in Runtime, or on the surface where the run started. Resolving with an API key returns 403, so an agent cannot approve its own request. Agents can still list approvals.
 
     <Visibility for="agents">
 
     ```text
     cli: runtm-api session approvals list <session_id>
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Checked the ledger entry"
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --reject --note "Wrong customer, re-run with the account id"
     ```
 
     </Visibility>
@@ -193,8 +193,8 @@ cli-verify: runtm-api session approvals list <session_id>
 - **Added is not built.** An allowlist rule or hook added or attached after the last build is not in the snapshot. `template get` reports `attachments_changed_since_build: true`. Wait for the automatic rebuild, and read the build logs if it stays `true`. Do not run `template build`.
 - **One network rule flips the default.** With zero rules the sandbox has open egress. With one rule it has deny-all plus that rule. Forgetting `app.runtm.com` breaks the runtm CLI inside the sandbox, and forgetting your package registry breaks skill tooling.
 - **Network rules have no ports.** A host is reachable on every port or not at all.
-- **Approvals are runbook steps, not settings.** The **Approvals** tab under Guardrails describes the concept but does not configure anything. If the skill never calls `runtm-approval`, nothing waits.
-- **An approval with no watcher waits forever.** Scope `--required-role` to a role someone on shift actually holds, or leave it unset so anyone with session access can resolve it. Use `wait --timeout` so the run fails cleanly instead of idling.
+- **Something has to ask.** If the skill never calls `runtm-approval` and no Approval hook matches, nothing waits. The **Approvals** tab is an inbox, not a setting.
+- **An approval with no approver waits forever.** It costs nothing while it waits, because the sandbox is paused. Scope `--required-role` to a role someone actually holds, or leave it unset so anyone with session access can resolve it. Pass `--ttl <minutes>` if a stale request should expire.
 - **Two rules with the same pattern.** Deny beats ask beats allow regardless of order or source, so an org-level `deny` cannot be loosened by a template-level `allow`.
 - **Hooks are harness-specific.** The rules are materialized for the coding harness in the template. Verify on the harness you actually run.
 - **A rule added before the first run.** If a seeded case that passed in step 5 now stalls or fails, the last rule you added is the cause. Remove it, re-run, and write it narrower.

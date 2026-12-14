@@ -1,12 +1,14 @@
 ---
 title: "Set Org Provider Key"
 api: "PUT /api/organizations/{org_id}/provider-keys/{provider}"
-description: "Store or replace a provider API key for an organization."
+description: "Store or replace an organization's key for a provider, and set its policy."
 ---
 
-Stores a provider API key at the organization level. If a key already exists for this provider, it is replaced. The `policy` field controls whether this key is enforced for all members or offered as an optional fallback.
+Stores an organization-wide key for one provider. If a key already exists, it is replaced. The `policy` field decides whether members use their own key or the org's.
 
-**Required scope:** `integrations:write`
+Anthropic and OpenAI keys use their own endpoints: see [Anthropic keys](/cloud-api/configuration/provider-keys-anthropic) and [OpenAI keys](/cloud-api/configuration/provider-keys-openai). Model providers for OpenCode, like Google Vertex AI or your own gateway, use [OpenCode providers](/cloud-api/provider-keys/opencode-set).
+
+**Required scope:** `integrations:write`. Owners and admins only.
 
 <Note>The `X-Organization-Id` header must match the `org_id` path parameter.</Note>
 
@@ -15,7 +17,7 @@ Stores a provider API key at the organization level. If a key already exists for
 </ParamField>
 
 <ParamField path="provider" type="string" required>
-  The provider name. One of: `anthropic`, `openai`, `cursor`, `devin`, `gemini`, `copilot`.
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot` (Kimi K3 for OpenCode), `glm-bedrock` (GLM 5.3 on Amazon Bedrock), `kimi-bedrock` (Kimi K3 on Amazon Bedrock).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -26,38 +28,54 @@ Stores a provider API key at the organization level. If a key already exists for
   Must match the `org_id` path parameter.
 </ParamField>
 
-<ParamField body="api_key" type="string" required>
-  The provider API key. Minimum 8 characters.
+<ParamField body="api_key" type="string">
+  The provider key. Minimum 8 characters. Runtime checks it with the provider before saving. Omit it to change only the policy.
 </ParamField>
 
-<ParamField body="policy" type="string" required>
-  Key policy. `enforced` overrides user keys; `optional` serves as a fallback.
+<ParamField body="policy" type="string" default="individual">
+  `individual`: members use their own key. `enforced`: sessions use the org key before anyone's own. `enforced` needs a key, sent now or already stored.
 </ParamField>
+
+<ParamField body="region" type="string">
+  AWS region, saved with the key. Only for `glm-bedrock` and `kimi-bedrock`.
+</ParamField>
+
+<ResponseField name="organization_id" type="string">
+  The organization ID.
+</ResponseField>
 
 <ResponseField name="provider" type="string">
   The provider name.
 </ResponseField>
 
-<ResponseField name="connected" type="boolean">
-  Always `true` after a successful set.
+<ResponseField name="has_key" type="boolean">
+  Whether the org has a key stored.
 </ResponseField>
 
 <ResponseField name="key_preview" type="string">
   Masked key preview.
 </ResponseField>
 
+<ResponseField name="policy" type="string">
+  `individual` or `enforced`.
+</ResponseField>
+
 <ResponseField name="updated_at" type="string">
   ISO 8601 timestamp of the update.
 </ResponseField>
 
+<ResponseField name="region" type="string">
+  AWS region saved with the key. Bedrock-backed providers only.
+</ResponseField>
+
 <RequestExample>
 ```bash cURL
-curl -X PUT "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-keys/anthropic" \
+curl -X PUT "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-keys/gemini" \
   -H "Authorization: Bearer runtm_xxx" \
   -H "X-Organization-Id: org_abc123" \
   -H "Content-Type: application/json" \
   -d '{
-    "api_key": "sk-ant-api03-org-key-here",
+    "api_key": "AIza-org-key-here",
     "policy": "enforced"
   }'
 ```
@@ -66,29 +84,23 @@ curl -X PUT "https://app.runtm.com/api/cloud/organizations/org_abc123/provider-k
 import requests
 
 org_id = "org_abc123"
-provider = "anthropic"
 
 resp = requests.put(
-    f"https://app.runtm.com/api/cloud/organizations/{org_id}/provider-keys/{provider}",
+    f"https://app.runtm.com/api/cloud/organizations/{org_id}/provider-keys/gemini",
     headers={
         "Authorization": "Bearer runtm_xxx",
         "X-Organization-Id": org_id,
-        "Content-Type": "application/json",
     },
-    json={
-        "api_key": "sk-ant-api03-org-key-here",
-        "policy": "enforced",
-    },
+    json={"api_key": "AIza-org-key-here", "policy": "enforced"},
 )
 print(resp.json())
 ```
 
 ```javascript JavaScript
 const orgId = "org_abc123";
-const provider = "anthropic";
 
 const resp = await fetch(
-  `https://app.runtm.com/api/cloud/organizations/${orgId}/provider-keys/${provider}`,
+  `https://app.runtm.com/api/cloud/organizations/${orgId}/provider-keys/gemini`,
   {
     method: "PUT",
     headers: {
@@ -96,23 +108,28 @@ const resp = await fetch(
       "X-Organization-Id": orgId,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      api_key: "sk-ant-api03-org-key-here",
-      policy: "enforced",
-    }),
+    body: JSON.stringify({ api_key: "AIza-org-key-here", policy: "enforced" }),
   }
 );
 const data = await resp.json();
+```
+
+```bash CLI
+runtm-api providers org set gemini --api-key "$GEMINI_API_KEY" --policy enforced
+runtm-api providers org set glm-bedrock --api-key "$BEDROCK_API_KEY" --region us-west-2
 ```
 </RequestExample>
 
 <ResponseExample>
 ```json 200
 {
-  "provider": "anthropic",
-  "connected": true,
-  "key_preview": "sk-ant-...here",
-  "updated_at": "2026-05-09T18:00:00Z"
+  "organization_id": "org_abc123",
+  "provider": "gemini",
+  "has_key": true,
+  "key_preview": "AIza...here",
+  "policy": "enforced",
+  "updated_at": "2026-12-14T18:00:00Z",
+  "region": null
 }
 ```
 </ResponseExample>

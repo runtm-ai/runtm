@@ -30,8 +30,13 @@ func NewMcpCommand(rt *Runtime) *cobra.Command {
 		Long: `Manage MCP servers that sessions can load. Two transports:
 stdio (a local command) and http/sse (a remote URL).
 
+A server holds no credentials. Sign in to it with 'runtm-api mcp connections':
+any member can connect as themselves (personal scope, OAuth included); org and
+agent connections need an admin.
+
 Org-scoped: requires an org-scoped API key (--org cannot substitute for one).
-Writes need the context:write scope on the key.`,
+Writes need the context:write scope on the key; connections need
+integrations:write.`,
 	}
 	cmd.AddCommand(
 		// "mcp" is the backend's type_family. Sending the type name instead
@@ -49,6 +54,8 @@ Writes need the context:write scope on the key.`,
 		newDirectiveLock(rt, "MCP server", true),
 		newDirectiveLock(rt, "MCP server", false),
 		newDirectiveFacets(rt, "MCP server", "mcp"),
+		newMcpConnectionsCommand(rt),
+		newMcpOAuthAppCommand(rt),
 	)
 	return cmd
 }
@@ -63,6 +70,11 @@ func NewToolsCommand(rt *Runtime) *cobra.Command {
 sessions use. This command handles static-credential providers (service
 accounts, API keys); OAuth providers are connected through the dashboard.
 
+Scopes: personal (only you), agent (one roster agent, --agent-id) or org.
+Any member can create, edit and delete their own personal tools; agent and
+org scope need an admin. An admin can turn personal connections off per
+provider with 'runtm-api tools personal-policy'.
+
 Org-scoped: requires an org-scoped API key (--org cannot substitute for one).
 Writes need the integrations:write scope on the key.`,
 	}
@@ -73,7 +85,9 @@ Writes need the integrations:write scope on the key.`,
 		newToolUpdate(rt),
 		newToolDelete(rt),
 		newToolProvidersCommand(rt),
+		newPersonalPolicyCommand(rt),
 	)
+	cmd.AddCommand(newToolsExtraCommands(rt)...)
 	return cmd
 }
 
@@ -563,7 +577,7 @@ func newToolList(rt *Runtime) *cobra.Command {
 			return runJSON(rt, resp, err)
 		},
 	}
-	cmd.Flags().StringVar(&scope, "scope", "", "Filter by scope: org or personal")
+	cmd.Flags().StringVar(&scope, "scope", "", "Filter by scope: org, personal or all")
 	cmd.Flags().StringVar(&provider, "provider", "", "Filter by provider slug")
 	cmd.Flags().IntVar(&pageSize, "page-size", 0, "Results per page (1-100)")
 	cmd.Flags().StringVar(&pageToken, "page-token", "", "Pagination cursor")
@@ -591,6 +605,7 @@ func newToolCreate(rt *Runtime) *cobra.Command {
 		provider        string
 		authMethod      string
 		scope           string
+		agentID         string
 		displayName     string
 		credentialsJSON string
 		metadataJSON    string
@@ -605,8 +620,14 @@ Example:
   runtm-api tools create --provider bigquery \
     --auth-method service_account --scope org \
     --credentials '{"service_account_json":"{...}"}' \
-    --provider-metadata '{"project_id":"my-gcp-project"}'`,
+    --provider-metadata '{"project_id":"my-gcp-project"}'
+
+Scope: org (default, admin), agent (admin; one roster agent's sessions, needs
+--agent-id) or personal (any member; only you).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateConnectionScope(scope, agentID); err != nil {
+				return err
+			}
 			if provider == "" || authMethod == "" {
 				return fmt.Errorf("--provider and --auth-method are required")
 			}
@@ -627,6 +648,9 @@ Example:
 				"scope":       scope,
 				"credentials": creds,
 			}
+			if agentID != "" {
+				body["agent_id"] = agentID
+			}
 			if displayName != "" {
 				body["display_name"] = displayName
 			}
@@ -646,7 +670,8 @@ Example:
 	}
 	cmd.Flags().StringVar(&provider, "provider", "", "Provider slug, e.g. bigquery, notion (required)")
 	cmd.Flags().StringVar(&authMethod, "auth-method", "", "Auth method, e.g. service_account, api_key (required)")
-	cmd.Flags().StringVar(&scope, "scope", "org", "Scope: org or personal")
+	cmd.Flags().StringVar(&scope, "scope", "org", "Scope: org, agent or personal")
+	cmd.Flags().StringVar(&agentID, "agent-id", "", "Roster agent the tool belongs to (with --scope agent)")
 	cmd.Flags().StringVar(&displayName, "display-name", "", "Human-readable name")
 	cmd.Flags().StringVar(&credentialsJSON, "credentials", "", "Credentials object as JSON (required)")
 	cmd.Flags().StringVar(&metadataJSON, "provider-metadata", "", "Provider metadata object as JSON")

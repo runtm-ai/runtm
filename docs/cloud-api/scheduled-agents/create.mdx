@@ -8,7 +8,7 @@ Creates a scheduled agent. When `enabled` is true the scheduler job is created a
 
 The recommended order is to create with `"enabled": false`, prove the configuration with [Run Now](/cloud-api/scheduled-agents/run), then enable. A run-now executes the identical code path the cron tick takes, so a bad template or missing Slack target fails in front of you instead of silently at the scheduled hour.
 
-**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes). Any org member can create a schedule. With an agent's own key, a run can create only a follow-up for its own conversation.
 
 ## Request Body
 
@@ -17,7 +17,7 @@ The recommended order is to create with `"enabled": false`, prove the configurat
 </ParamField>
 
 <ParamField body="cron" type="string" required>
-  5-field cron expression, evaluated in UTC. There is no per-agent time zone: 11am Pacific is `0 18 * * *` during daylight time and `0 19 * * *` in winter. Still required with `run_once`, where it is set from `run_at`.
+  5-field cron expression, evaluated in UTC. The schedule stores no time zone: 11am Pacific is `0 18 * * *` during daylight time and `0 19 * * *` in winter. Still required with `run_once`, where it is set from `run_at`.
 </ParamField>
 
 <ParamField body="run_once" type="boolean" default="false">
@@ -68,6 +68,32 @@ The recommended order is to create with `"enabled": false`, prove the configurat
   Channel each run's result is posted to. Must be set together with `slack_integration_id`.
 </ParamField>
 
+<ParamField body="teams_integration_id" type="string">
+  Teams bot posting each run's result. Must be set together with `teams_channel_id`.
+</ParamField>
+
+<ParamField body="teams_channel_id" type="string">
+  Teams channel (a new thread each run) or group chat (a message each run).
+</ParamField>
+
+<ParamField body="email_integration_id" type="string">
+  Agent inbox that emails each run's result. Must be set together with `email_to`.
+</ParamField>
+
+<ParamField body="email_to" type="string">
+  Address the result is emailed to.
+</ParamField>
+
+<ParamField body="whatsapp_integration_id" type="string">
+  Agent number that sends each run's result over WhatsApp. Must be set together with `whatsapp_to`.
+</ParamField>
+
+<ParamField body="whatsapp_to" type="string">
+  Number the result goes to, in international format.
+</ParamField>
+
+Set at most one post target. The CLI sets only the Slack one.
+
 ## Response
 
 The created [scheduled agent object](/cloud-api/scheduled-agents/overview#the-scheduled-agent-object) with status `201`.
@@ -76,9 +102,9 @@ The created [scheduled agent object](/cloud-api/scheduled-agents/overview#the-sc
 
 | Status | Cause |
 |--------|-------|
-| `400` | Slack integration and channel not set together |
+| `400` | A post target's integration and destination not set together, or more than one post target |
 | `400` | `run_once` without `run_at`, or a `run_at` that has passed or is more than a year ahead |
-| `403` | Caller is not an org admin or owner |
+| `403` | The key lacks the scope, or an agent's own key asked for more than a follow-up |
 | `422` | `cron` is not a 5-field expression |
 | `503` | Cloud Scheduler is not configured in this environment; create with `"enabled": false` and drive with run-now |
 

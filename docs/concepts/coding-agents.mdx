@@ -1,96 +1,86 @@
 ---
 title: Coding Agents
-description: "The coding agents (harnesses) that execute a run: Claude Code, Codex, OpenCode, Cline, GitHub Copilot, plus the interactive-only Cursor, Devin and Gemini, with models and capabilities. Read when choosing or changing the coding agent on a template or roster agent."
+description: "The coding agents (harnesses) that execute a run, the models each one offers, and the model providers behind them: Claude Code, Codex, OpenCode and Cline, plus the interactive-only GitHub Copilot, Cursor, Devin and Gemini CLIs. Read when choosing a model or coding agent for a template or roster agent, or when connecting Amazon Bedrock, Google Vertex AI, Gemini or your own gateway."
 ---
 
-Runtime supports seven coding agents. Every [session](/concepts/sessions) and [background agent run](/build/how-it-works/triggers) is powered by one of these. Pick the agent that fits your workflow, or run different agents in parallel across sessions.
+Every [session](/concepts/sessions) and [agent run](/build/how-it-works/triggers) runs on a coding agent (a harness) and a model. Most of the time you pick the **model** and Runtime picks the harness for it.
 
-## Prompt API agents
+## Pick the model
 
-These agents are orchestrated by Runtime's prompt API. You send prompts via REST or WebSocket and get back structured output. Runtime handles streaming, error recovery, and multi-step workflows.
+On a roster agent that runs Claude Code or Codex, the model picker lists Anthropic and OpenAI models together. Picking a model sets the coding agent it runs on, in the same save: a Claude model runs on Claude Code, a GPT model on Codex. The coding agent picker stays as an override. Switching the coding agent keeps the agent's model, so switching back restores it.
 
-<AccordionGroup>
-  <Accordion title="Claude Code">
-    **Anthropic** · `claude-code` · [docs](https://docs.anthropic.com/en/docs/claude-code)
+Each [skill](/build/how-it-works/skills) can also pick its own model on the skill page. The skill then runs in a fresh fork on that model, while the rest of the run stays on the agent's model.
 
-    The most full-featured agent on Runtime. Supports plan mode, real-time streaming, task tracking, auto-fix on errors, and session continuity across prompts. The default agent for new sessions.
+The models on offer today:
 
-    **Models:** Sonnet 4.6 (default), Opus 4.7, Haiku 4.5
+| Coding agent | Models | Default |
+|---|---|---|
+| Claude Code | Fable 5.2, Opus 5.5, Opus 4.8, Sonnet 5.5, Haiku 5.5 | Sonnet 5.5 |
+| Codex | GPT-6 Astra, GPT-5.6 Sol, GPT-5.5, GPT-5.4, GPT-5.4 Mini | GPT-5.5 |
+| OpenCode | Claude and OpenAI models, plus every model your connected providers unlock: Gemini, Kimi K3, GLM 5.3, gpt-oss 120B, Qwen3 Coder Next, Vertex families and your own gateway's models | Sonnet 5.5, or the first model you can use |
+| Cline | Claude models | Sonnet 5.5 |
 
-    **Key setup:** Provide your Anthropic API key on the [Integrations](/concepts/integrations) page, or use Runtime credits.
-  </Accordion>
-  <Accordion title="Codex">
-    **OpenAI** · `codex` · [docs](https://openai.com/index/introducing-codex/)
+The picker in the dashboard is the live list. On the free plan, Fable and Opus need your own Anthropic key.
 
-    OpenAI's coding agent for autonomous development. Runs via the prompt API with auto-fix support.
+### Model options
 
-    **Models:** GPT-5 Codex (default), GPT-5, o4-mini
+Each prompt can carry options the model supports. The picker shows only the ones that apply.
 
-    **Key setup:** Provide your OpenAI API key on the [Integrations](/concepts/integrations) page.
-  </Accordion>
-  <Accordion title="OpenCode">
-    **Open source** · `opencode` · [docs](https://opencode.ai)
+- **Effort**: how much the model reasons before answering. Claude models take `low` to `max`. Codex models each have their own ladder: GPT-5.5 and older take `none` to `xhigh`, GPT-5.6 Sol takes `none` to `max`, and GPT-6 Astra takes `low` to `max`.
+- **Fast mode**: Opus 5.5, Opus 4.8 and Fable 5.2. It needs your own Anthropic key.
+- **1M context**: Claude models.
 
-    Open-source coding agent with broad model support spanning both Anthropic and OpenAI providers. Runs via the prompt API with auto-fix support.
+From the API, pass `effort` and `fast` on a [prompt](/cloud-api/sessions/prompt) (`runtm-api session prompt --effort high --fast`).
 
-    **Models:** Sonnet 4.6 (default), Opus 4.7, Haiku 4.5, GPT-5, o3, o4-mini
+## Same guardrails on every coding agent
 
-    **Key setup:** Provide your Anthropic or OpenAI API key on the [Integrations](/concepts/integrations) page.
-  </Accordion>
-</AccordionGroup>
+Claude Code, Codex and OpenCode get the same controls:
+
+- The computer's command allowlist and [Approval hooks](/build/guardrails-and-approvals).
+- Masking of secrets and sensitive values, in the live stream, the history and the uploaded transcript.
+- The org's hooks. Prompt hooks on Codex apply only to the commands they list, and Notification hooks run on Claude Code only.
+- The same MCP servers, skills and session instructions.
+
+Runtime's hooks and config are owned by root, so the agent can't turn them off or point a model key somewhere else. Model keys reach each launch and never a file the agent can read.
+
+## Model providers
+
+Admins connect model providers once under **Settings > Integrations > Model providers**. Each tab is a model family. Its **Provider** dropdown says where those models run.
+
+| Tab | Where it can run | Powers |
+|---|---|---|
+| Anthropic | Anthropic API key, Amazon Bedrock (key and region), Google Vertex AI | Claude Code, OpenCode, Cline |
+| OpenAI | OpenAI API key or ChatGPT sign-in, Amazon Bedrock (key and region) | Codex, OpenCode |
+| Gemini | Gemini API key, Google Vertex AI | OpenCode, Gemini CLI |
+| Moonshot | Moonshot API key, Amazon Bedrock, Google Vertex AI | Kimi K3 in OpenCode |
+| Z.ai | Amazon Bedrock (GLM 5.3), Google Vertex AI | GLM in OpenCode |
+| Other | Any OpenAI-compatible API, such as your own LLM gateway | OpenCode |
+
+A few rules:
+
+- **OpenCode runs only on what you connected.** It never uses Runtime's credits. With nothing connected, a prompt asks you to connect a model provider. People switch between connected models with `/models`.
+- **Google Vertex AI is one connection for the org.** Each tab whose dropdown picks Vertex adds that family's models to it. Claude Code moves to Vertex only from the Anthropic tab, and only for agent runs. Runtime mints a short-lived token for your service account at each launch, so no key is stored. You can paste an access token instead.
+- **Amazon Bedrock.** A Bedrock key on the Anthropic or OpenAI tab also unlocks OpenCode's Claude and OpenAI models on Bedrock, plus gpt-oss 120B and Qwen3 Coder Next. Codex on a Bedrock key runs GPT-6 Astra, without web search.
+- **Policy.** Each key is `individual` (members use their own) or `enforced` (runs use the org key first). Members can add their own keys where the policy allows.
+
+From the API: Anthropic and OpenAI keys use [their own endpoints](/cloud-api/configuration/provider-keys-anthropic), other providers use [org provider keys](/cloud-api/provider-keys/org-list) (`runtm-api providers org set <provider>`), and Vertex and custom gateways use [OpenCode providers](/cloud-api/provider-keys/opencode-list) (`runtm-api providers opencode set`).
 
 ## Interactive CLI agents
 
-These agents run their own command-line interface inside the session terminal. You interact with them through the [Terminal WebSocket](/cloud-api/websockets/terminal) or the dashboard's embedded terminal. Runtime handles sandbox setup, API key injection, and lifecycle management.
+These agents run their own CLI in the session terminal, through the [Terminal WebSocket](/cloud-api/websockets/terminal) or the dashboard's embedded terminal. They pick their model inside the CLI. Runtime sets up the sandbox, injects the key and runs the lifecycle.
 
-<AccordionGroup>
-  <Accordion title="GitHub Copilot">
-    **GitHub** · `github-copilot` · [docs](https://githubnext.com/projects/copilot-cli)
+| Agent | Value | Key |
+|---|---|---|
+| GitHub Copilot | `github-copilot` | A GitHub token (`GH_TOKEN`) |
+| Cursor | `cursor-cli` | `CURSOR_API_KEY` |
+| Devin | `devin-cli` | `DEVIN_API_KEY` |
+| Gemini | `gemini-cli` | `GEMINI_API_KEY`, from the Gemini tab |
 
-    GitHub's AI coding assistant with CLI integration. Authenticates automatically via your GitHub token.
+The Cursor, Devin and Copilot keys aren't on the Model providers page. Set them with `runtm-api providers org set cursor|devin|copilot`.
 
-    **Models:** GPT-5, Claude Sonnet 4.6
+## Choosing an agent from the API
 
-    **Key setup:** Provide a GitHub personal access token (`GH_TOKEN`) on the [Integrations](/concepts/integrations) page. Get one at [github.com/settings/tokens](https://github.com/settings/tokens).
-  </Accordion>
-  <Accordion title="Cursor">
-    **Cursor** · `cursor-cli` · [docs](https://cursor.com)
-
-    Cursor's terminal-native coding agent. Runs interactively inside the embedded terminal.
-
-    **Key setup:** Provide your Cursor API key (`CURSOR_API_KEY`) on the [Integrations](/concepts/integrations) page. Get one at [cursor.com/dashboard](https://cursor.com/dashboard/integrations#user-api-keys).
-  </Accordion>
-  <Accordion title="Devin">
-    **Cognition** · `devin-cli` · [docs](https://devin.ai)
-
-    Cognition's autonomous software engineer. Runs interactively with its own CLI flow inside the terminal.
-
-    **Key setup:** Provide your Devin API key (`DEVIN_API_KEY`) on the [Integrations](/concepts/integrations) page. Get one at [app.devin.ai/settings/api](https://app.devin.ai/settings/api).
-  </Accordion>
-  <Accordion title="Gemini">
-    **Google** · `gemini-cli` · [docs](https://ai.google.dev/gemini-api/docs/cli)
-
-    Google's Gemini coding agent for the terminal. Runs interactively with its own CLI.
-
-    **Key setup:** Provide your Gemini API key (`GEMINI_API_KEY`) on the [Integrations](/concepts/integrations) page. Get one at [aistudio.google.com](https://aistudio.google.com/app/apikey).
-  </Accordion>
-</AccordionGroup>
-
-## Capabilities at a glance
-
-| Agent | Type | Prompt API | Plan Mode | Streaming | Auto-fix | Session Continuity |
-|-------|------|:----------:|:---------:|:---------:|:--------:|:-----------------:|
-| Claude Code | Prompt API | Yes | Yes | Yes | Yes | Yes |
-| Codex | Prompt API | Yes | - | - | Yes | - |
-| OpenCode | Prompt API | Yes | - | - | Yes | - |
-| GitHub Copilot | Interactive CLI | - | - | - | - | - |
-| Cursor | Interactive CLI | - | - | - | - | - |
-| Devin | Interactive CLI | - | - | - | - | - |
-| Gemini | Interactive CLI | - | - | - | - | - |
-
-## Choosing an agent
-
-Specify the agent when creating a session or launching a background agent:
+Pass the agent when you create a session:
 
 ```bash
 curl -X POST https://app.runtm.com/api/sessions \
@@ -99,13 +89,11 @@ curl -X POST https://app.runtm.com/api/sessions \
   -d '{"name": "my-feature", "agent": "claude-code"}'
 ```
 
-Valid values: `claude-code`, `codex`, `opencode`, `github-copilot`, `cursor-cli`, `devin-cli`, `gemini-cli`. If omitted, defaults to `claude-code`.
+Valid values: `claude-code`, `codex`, `opencode`, `cline`, `github-copilot`, `cursor-cli`, `devin-cli`, `gemini-cli`. The default is `claude-code`.
 
 ## Where agents run
 
-Coding agents power two Runtime workflows:
+- **[Sessions](/concepts/sessions)**: you work alongside the agent, sending prompts and watching output.
+- **[Agent runs](/build/how-it-works/triggers)**: a Slack mention, a schedule, a Linear issue or an API call starts the run without you watching.
 
-- **[Sessions](/concepts/sessions)** - interactive environments where you work alongside the agent in real time, sending prompts and watching output
-- **[Background agents](/build/how-it-works/triggers)** - autonomous runs triggered from Linear, Slack, GitHub, or the API that produce a pull request without human intervention
-
-The same agent, same sandbox, same [context and guardrails](/concepts/context) apply in both cases. The difference is whether you're watching or not.
+The same coding agent, computer, [context and guardrails](/concepts/context) apply to both.

@@ -155,8 +155,9 @@ and agent instructions configured. Sessions launched from a template boot
 instantly with the environment ready.
 
 All template commands require an org-scoped API key; the org is read from the
-key, and --org / RUNTM_ORG_ID cannot substitute for one. Writes (create, build,
-delete) require admin/owner role on the API key.
+key, and --org / RUNTM_ORG_ID cannot substitute for one. Writes need the
+templates:write scope; deleting one needs its creator, its owning group, or an
+org admin, and move, lock and unlock need an org admin or owner.
 
 See https://docs.runtm.com/cloud-api/templates for the full schemas.`,
 	}

@@ -1,6 +1,6 @@
 ---
 title: "Add an MCP server with an API-token connection"
-description: "Define a stdio MCP server as a directive, supply its API token through a separate connection so the secret never enters the template snapshot, attach it to a template, which rebuilds by itself. Read when a vendor ships an MCP server and you want the agent limited to its typed tools."
+description: "Define an MCP server from its URL or command, supply its API token through a separate connection so the secret never enters the template snapshot, attach it to a template, which rebuilds by itself. Read when a vendor ships an MCP server and you want the agent limited to its typed tools."
 ---
 
 ## Outcome
@@ -10,25 +10,36 @@ The agent's harness lists the MCP server's tools at session start, the token is 
 ## Before you start
 
 - You are an admin with an org-scoped API key.
-- The MCP server runs as a local command. The official Stripe server, `npx -y @stripe/mcp --tools=all`, is used below; it reads `STRIPE_SECRET_KEY` from the environment.
+- You have the server's URL (a remote server) or the command that starts it (a local server). The official Stripe server, run locally with `npx -y @stripe/mcp --tools=all`, is used below; it reads `STRIPE_SECRET_KEY` from the environment.
 - The agent's template exists and builds successfully.
 
 ## Do it
 
 <Steps>
   <Step title="Define the server without the secret">
-    In **Settings > Context > Tools & MCP** click **New tool or MCP server** and choose **MCP server**. Give it the command and arguments only. Do not add the key as an environment variable here; anything in the directive is written verbatim into the snapshot.
+    In **Settings > Context > Tools & MCP** click **New tool or MCP server** and choose **MCP server**. For a remote server, pick **Remote URL** and paste its URL. For this one, pick **Local command** and paste `npx -y @stripe/mcp --tools=all`. Runtime fills in the transport and name. Do not add the key under **Advanced settings**: anything in the definition is written verbatim into the snapshot.
 
     <Visibility for="agents">
 
     ```text
-    cli: runtm-api mcp create --name stripe-mcp --display-name "Stripe MCP" --description "Typed Stripe tools" --transport stdio --command npx --arg -y --arg @stripe/mcp --arg --tools=all
+    cli: runtm-api mcp create https://mcp.example.com/mcp
+    cli: runtm-api mcp create --name stripe-mcp --display-name "Stripe MCP" -- npx -y @stripe/mcp --tools=all
     ```
 
     </Visibility>
   </Step>
   <Step title="Add a connection for the token">
-    Open the new server and add a connection of kind `env` with `STRIPE_SECRET_KEY` set to a restricted read-only key. Choose the scope: org-wide for everyone, personal for yourself, or agent for one roster agent. Connections are created in the dashboard or through `POST /api/cloud/agent-directives/{id}/connections`; the CLI does not create them.
+    Open the new server and add a connection of kind `env` with `STRIPE_SECRET_KEY` set to a restricted read-only key. Choose the scope: personal for yourself (any member), or, as an admin, org-wide or one roster agent. For a server that signs in with OAuth, use **Sign in** instead of a token.
+
+    <Visibility for="agents">
+
+    ```text
+    cli: runtm-api mcp connections create <mcp_id> --scope agent --agent-id <agent_id> --env STRIPE_SECRET_KEY=$STRIPE_RESTRICTED_KEY
+    cli: runtm-api mcp connections oauth <mcp_id> --scope personal
+    cli-verify: runtm-api mcp connections list <mcp_id>
+    ```
+
+    </Visibility>
   </Step>
   <Step title="Attach it to the template">
     Attach the server to the agent's template. Like a skill, an MCP server applies to nothing until it is attached.
@@ -72,7 +83,7 @@ cli-verify: runtm-api session prompt <session_id> "List the tools exposed by the
 
 - **Secret in the directive.** An `--env STRIPE_SECRET_KEY=...` on the server definition bakes the key into every snapshot and shows it to anyone who can read the directive. Use a connection.
 - **Attached, rebuild not finished.** The server is attached but `attachments_changed_since_build` is true. Sessions still boot the old snapshot until the automatic rebuild finishes. Wait, and read the build logs if it stays true. Do not run `template build`.
-- **Scope mismatch.** A personal connection is used only for runs whose effective user is you. An agent run by someone else falls to the agent connection or the org-wide one, and if neither exists the server starts unauthenticated.
+- **Scope mismatch.** A personal connection is used only by personal agents (`personal: true`), Root, and sessions with no agent, and only when the run is yours. A team agent, the default, never uses a personal connection: it takes its agent connection, then the org-wide one. If neither exists the server starts unauthenticated.
 - **Provider or MCP server, not both.** If the same template also has a Stripe tool provider, the agent has two ways to reach Stripe. Pick the one the runbook uses.
 
 <Card title="3. Give it tools" icon="plug" href="/build/give-it-tools">

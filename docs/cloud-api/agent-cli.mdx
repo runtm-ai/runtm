@@ -79,17 +79,21 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api session launch` | Create + fire a prompt as a background task. Add `--agent-id` to spawn a [subagent](/cloud-api/patterns/subagents). |
 | `runtm-api session list` | List sessions for the API key. |
 | `runtm-api session status <id>` | Get state + `last_prompt` polling fields. |
-| `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. |
-| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs. |
+| `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. `--effort` sets reasoning effort; `--fast` turns on fast mode (Opus and Fable on the user's own key). |
+| `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs. `--agent`, `--model`, `--template`, `--source`, `--creator`, `--state` and `--mode` are repeatable. |
 | `runtm-api session exec <id> -- <cmd>` | Run one command in the sandbox. Add `--json` for `{stdout, stderr, exit_code}`. |
 | `runtm-api session connect <id>` | Attach an interactive PTY (needs a TTY on stdin). |
 | `runtm-api session grade <id>` | The run's evaluation verdict. |
-| `runtm-api session approvals list\|resolve` | See and clear a stalled run's approval gates. |
+| `runtm-api session approvals list\|inbox` | See a stalled run's approval gates, or the ones waiting on you. A key cannot resolve them: a person does, in Runtime or on the Slack, Teams or Linear surface the run came from. |
+| `runtm-api session connectors list\|enable\|disable <id> ...` | The tools and MCP servers a Root session loads for you, and switching one off for Root's next sessions. |
+| `runtm-api session harness-run <id> <prompt>` | One isolated, headless turn on the session's harness. |
 | `runtm-api session load-skills\|load-mcps\|load-tools <id> ...` | Hot-load capabilities into a running sandbox. |
 | `runtm-api session file upload\|download <id> ...` | Binary-safe file transfer in and out of the sandbox. |
 | `runtm-api session destroy <id>` | Tear down a sandbox. |
 | `runtm-api session git <id> <op>` | Run a git operation (commit, push, create_branch_and_pr, ...). |
 | `runtm-api agents list\|create\|update\|delete` | The agent roster (no `--type`); triggers with `--type slack\|github\|linear\|email`. `list --can-launch` narrows to what this key may launch; `list --all` returns the roster and every trigger type together. |
+| `runtm-api agents create\|update --personal\|--max-run-minutes <n>` | `--personal` makes a personal agent, whose runs also use the launcher's personal connections; the default is a team agent. `--max-run-minutes` (5 to 4320) caps one run on every channel. |
+| `runtm-api agents runtime` | The org's Runtime agent (Root), which is not in the roster list. |
 | `runtm-api agents scorecard` | Per-agent performance, spend, and budget. |
 | `runtm-api template list` | List org templates (needs an org-scoped API key; the org is read from the key). |
 | `runtm-api template get <id>` | Inspect one template, including its attached skills and build staleness. |
@@ -97,14 +101,24 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api template guardrails list\|create\|update\|delete\|resolve <id>` | Template-scoped guardrails. |
 | `runtm-api guardrails rules\|hooks\|network ...` | Org guardrail content: allowlist rules, hooks, egress rules. |
 | `runtm-api skills list --template <id>` | Skills a session from that template loads. |
+| `runtm-api mcp connections list\|get\|create\|update\|delete\|oauth\|detect-auth <server_id> ...` | Credentials for an MCP server. Scope `personal` (the default, any member), `org` or `agent` (admins). |
+| `runtm-api mcp connections oauth <server_id>` | Start an OAuth sign-in to an MCP server and print the link. Members can sign in as themselves at personal scope. |
+| `runtm-api mcp oauth-app get\|set\|delete <server_id>` | The OAuth app (Okta or custom issuer) for servers without automatic client registration. Admins only. |
+| `runtm-api tools create --scope personal\|org\|agent` | A tool connection. Members create `personal`; `org` and `agent` (with `--agent-id`) need an admin. |
+| `runtm-api tools personal-policy get\|set` | Which tools and MCP servers members may connect personally. Admins set it. |
 | `runtm-api skills import\|discover\|resync\|lock\|unlock` | Skill lifecycle at org scale. |
 | `runtm-api scheduled-agents list` | Cron-driven agents, with `next_run_at`. |
 | `runtm-api scheduled-agents run-now <id>` | Fire one run immediately (works on disabled agents). |
 | `runtm-api scheduled-agents create --run-at <time>` | A schedule that runs once, at an RFC3339 time or `30m` / `2h` / `3d` from now. With `--resume-session <id>` it wakes that conversation: a follow-up. |
-| `runtm-api agents update <id> --proactive\|--memory-file <path>` | Turn a roster agent's daily check-in and memory on, and set that memory. |
+| `runtm-api agents create\|update --proactive\|--checkin-cron <cron>\|--memory-file <path>` | Turn a roster agent's daily check-in and memory on, when it checks in, and its memory. |
 | `runtm-api groups usage <team_id>` | What an owning group owns. |
 | `runtm-api github installations\|repos\|add-repo` | GitHub App installations and repo access. |
 | `runtm-api deployments list\|get\|logs\|destroy` | The deployments sessions ship (alias: `deploy`). |
+| `runtm-api webhook-triggers list\|get\|create\|update\|rotate-secret\|delete` | Inbound webhooks that launch an agent. |
+| `runtm-api providers <provider> get\|set\|delete`, `providers opencode list\|set\|delete` | Model provider keys for the org, and OpenCode's custom providers. |
+| `runtm-api eval-settings get\|set` | How the org grades runs. |
+| `runtm-api session-retention get\|set\|run` | How long the org keeps session data (default 180 days), and purging now. Admins set it. |
+| `runtm-api support tickets list\|get\|create\|update\|comment\|delete` | Support tickets to Runtime staff. |
 | `runtm-api skills install` | Install the agent skill (`SKILL.md`) into `~/.claude/skills/runtm/` and/or `~/.cursor/skills/runtm/`. |
 
 Run `runtm-api --help` or `runtm-api <command> --help` for full flag reference.
@@ -198,7 +212,7 @@ Everything an agent can do hangs off one template. The roster row carries identi
 |---|---|---|
 | Follow a written procedure | Skill | `skills create` or `skills import` |
 | Call a service with typed tools | MCP server | `mcp create` |
-| Authenticate to a service | Tool provider connection | A person, via `https://app.runtm.com/connect?provider=<slug>` (any scope). `tools create` only for scripts a person runs with their own secret |
+| Authenticate to a service | Tool provider or MCP connection | A person, via `https://app.runtm.com/connect?provider=<slug>` (any scope). `tools create` or `mcp connections create` only for scripts a person runs with their own secret; `mcp connections oauth` for an OAuth MCP sign-in |
 | Be prevented from doing something | Guardrail | `guardrails rules|hooks|network` or `template guardrails` |
 | Always be told something | Template context | `template context set` |
 
@@ -323,7 +337,7 @@ Without `--team-mode` only the key owner's sessions match. `--team-mode --includ
 
 ```bash
 runtm-api --help
-runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers
+runtm-api <area> --help    # auth, session, template, agents, scheduled-agents, guardrails, skills, mcp, tools, groups, deployments, github, activity, secrets, instructions, providers, webhook-triggers, eval-settings, session-retention, support
 runtm-api session deploy --help
 runtm-api template fix-session --help
 ```

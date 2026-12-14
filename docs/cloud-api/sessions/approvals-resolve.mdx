@@ -4,9 +4,13 @@ api: "POST /api/sessions/{session_id}/approvals/{approval_id}/resolve"
 description: "Approve or reject a pending approval"
 ---
 
-Resolves a pending approval and hands the loop back to the agent (the session flips back to `agent_status=working` when it was waiting on this approval).
+Resolves a pending approval. Runtime then resumes the conversation with the decision: the run stopped when it asked, and a fresh turn starts carrying the outcome.
 
-Resolution is role-gated server-side and fails closed, for API keys and dashboard users alike:
+<Warning>
+Only a person resolves an approval: in the Runtime dashboard, or on the Slack, Teams or Linear surface where the run started. A call authenticated with an API key always returns `403`, so a sandbox or agent can never approve its own request. The `runtm-api` CLI and the `runtm_resolve_approval` MCP tool authenticate with keys, so they cannot resolve approvals either. Use [List Approvals](/cloud-api/sessions/approvals-list) to read them.
+</Warning>
+
+Resolution is role-gated server-side and fails closed:
 
 - Org admins and owners can always resolve.
 - Otherwise the resolver must match the approval's `required_role` or belong to its `required_team_id` (either one suffices when both are set).
@@ -39,22 +43,18 @@ Resolution is role-gated server-side and fails closed, for API keys and dashboar
 
 | Status | Cause |
 |--------|-------|
-| `403` | Resolver lacks the required role or team membership |
+| `403` | Called with an API key, or the resolver lacks the required role or team membership |
 | `404` | No such approval on this session |
 | `409` | Already resolved |
 
 <RequestExample>
 ```bash cURL
+# Returns 403: approvals are resolved by a person, not with an API key.
 curl -X POST "https://app.runtm.com/api/cloud/sessions/a6414511-4430-4e1f-8c51-8ea8824dadec/approvals/ap_7c2d/resolve" \
   -H "Authorization: Bearer runtm_xxx" \
   -H "X-Organization-Id: org_abc123" \
   -H "Content-Type: application/json" \
   -d '{"action": "approve", "note": "ship it"}'
-```
-
-```bash CLI
-runtm-api session approvals resolve a6414511-4430-4e1f-8c51-8ea8824dadec ap_7c2d --approve --note "ship it"
-runtm-api session approvals resolve a6414511-4430-4e1f-8c51-8ea8824dadec ap_7c2d --reject --note "wrong repo"
 ```
 </RequestExample>
 

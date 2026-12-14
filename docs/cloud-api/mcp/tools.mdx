@@ -3,7 +3,7 @@ title: "MCP tools"
 description: "Every tool the Runtime MCP server exposes, grouped by toolset, with inputs, what each tool does and the API page behind it. Covers ?toolsets= and ?mode=tools for gateways, update semantics with clear, and the dashboard-link handoffs. Read when choosing toolsets or calling a Runtime MCP tool."
 ---
 
-The server loads **31 tools** by default. Tools your sign-in's scopes can't use are hidden, and calling one fails as an unknown tool. Tools that wrap one API operation take that operation's inputs; follow the link for the full schema.
+The server loads **36 tools** by default. Tools your sign-in's scopes can't use are hidden, and calling one fails as an unknown tool. Tools that wrap one API operation take that operation's inputs; follow the link for the full schema.
 
 ## Choose toolsets
 
@@ -34,6 +34,11 @@ Toolsets: `core` (always on), `agents`, `sessions`, `context`, `guardrails`, `tr
 | `runtm_api_read` | `operation`, `path`, `query` | Call a read-only operation (GET). |
 | `runtm_api_write` | `operation`, `path`, `query`, `body` | Call an operation that creates or changes something (POST, PUT, PATCH). |
 | `runtm_api_delete` | `operation`, `path`, `query`, `body` | Call an operation that deletes something. Confirm with the person first. |
+| `runtm_save_ticket` | `title`, `body`, `status` (`open` or `closed`), `ticket_id` to update | Report a problem, question or feedback to Runtime as a support ticket, or update or close your own. Runtime staff reply in its comments. Secrets are redacted. |
+| `runtm_list_tickets` | `page_token` | Your support tickets, newest first, 25 per page. |
+| `runtm_get_ticket` | `ticket_id` | A ticket and its comments. |
+| `runtm_comment_ticket` | `ticket_id`, `body` | Reply on a ticket. |
+| `runtm_delete_ticket` | `ticket_id` | Delete your ticket. |
 
 `search` and `fetch` use the names and shapes ChatGPT connectors expect.
 
@@ -57,7 +62,7 @@ Toolsets: `core` (always on), `agents`, `sessions`, `context`, `guardrails`, `tr
 | `runtm_send_prompt` | [Prompt](/cloud-api/sessions/prompt) | Send a prompt. It runs in the background. |
 | `runtm_get_session_events` | `session_id`, `since`, `wait_seconds` (0 to 25) | What the agent did since `since`. Waits up to 25 s while a prompt runs. Pass `next_since` back to continue. |
 | `runtm_cancel_prompt` | [Cancel](/cloud-api/sessions/prompt-cancel) | Stop the running prompt. |
-| `runtm_resolve_approval` | [Resolve approval](/cloud-api/sessions/approvals-resolve) | Approve or deny an action the session waits on. Only when the person asks. |
+| `runtm_resolve_approval` | [Resolve approval](/cloud-api/sessions/approvals-resolve) | Returns 403 today: approvals are resolved by a person in Runtime or where the run started, never with a key. Use `runtm_get_session` to see what a session waits on. |
 | `runtm_exec_command` | `session_id`, `command`, `cwd`, `timeout_seconds` (up to 45) | Run one shell command in the sandbox. Exit code `124` means it timed out. Wakes a paused session. |
 
 ## Context

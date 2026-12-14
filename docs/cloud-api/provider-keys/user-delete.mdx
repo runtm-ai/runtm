@@ -4,12 +4,14 @@ api: "DELETE /api/user/provider-keys/{provider}"
 description: "Remove a stored provider API key for the authenticated user."
 ---
 
+<Warning>The dashboard calls this route with its own signed requests. An API key gets a `401`. People manage their own keys under **Integrations → Model providers**; with an API key, use the [org key endpoints](/cloud-api/provider-keys/org-list).</Warning>
+
 Deletes the provider API key for the authenticated user. After deletion, the user will need to configure a new key or rely on an organization-level key.
 
 **Required scope:** `integrations:write`
 
 <ParamField path="provider" type="string" required>
-  The provider name. One of: `anthropic`, `openai`, `cursor`, `devin`, `gemini`, `copilot`.
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot`, `glm-bedrock`, `kimi-bedrock`. Anthropic and OpenAI keys use [their own endpoints](/cloud-api/configuration/provider-keys-anthropic).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -34,14 +36,14 @@ Deletes the provider API key for the authenticated user. After deletion, the use
 
 <RequestExample>
 ```bash cURL
-curl -X DELETE "https://app.runtm.com/api/cloud/user/provider-keys/anthropic" \
+curl -X DELETE "https://app.runtm.com/api/cloud/user/provider-keys/gemini" \
   -H "Authorization: Bearer runtm_xxx"
 ```
 
 ```python Python
 import requests
 
-provider = "anthropic"
+provider = "gemini"
 
 resp = requests.delete(
     f"https://app.runtm.com/api/cloud/user/provider-keys/{provider}",
@@ -51,7 +53,7 @@ print(resp.json())
 ```
 
 ```javascript JavaScript
-const provider = "anthropic";
+const provider = "gemini";
 
 const resp = await fetch(
   `https://app.runtm.com/api/cloud/user/provider-keys/${provider}`,
@@ -69,7 +71,7 @@ const data = await resp.json();
 <ResponseExample>
 ```json 200
 {
-  "provider": "anthropic",
+  "provider": "gemini",
   "connected": false,
   "key_preview": null,
   "updated_at": null

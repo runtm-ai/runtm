@@ -6,7 +6,7 @@ description: "Edit a scheduled agent; omitted fields are left unchanged"
 
 Partial update. Changing `cron` or `enabled` reconciles the Cloud Scheduler job in the same request; other fields only touch the row. Prefer disabling over deleting when pausing a schedule: it removes the scheduler job but keeps the prompt, template binding, and Slack target, so re-enabling is one call.
 
-**Required scope:** `schedules:write` (`sessions:write` still passes) and an admin or owner role.
+**Required scope:** `schedules:write` (`sessions:write` still passes). Any org member can edit a schedule they can see. An agent's own key can only retime or switch off its own check-in and follow-ups.
 
 ## Path Parameters
 
@@ -50,12 +50,32 @@ All fields optional; omitted fields are unchanged.
   Turn the schedule on or off.
 </ParamField>
 
+<ParamField body="run_once" type="boolean">
+  Switch between one time and repeating. A one-time schedule's time changes through `run_at`, not `cron`.
+</ParamField>
+
+<ParamField body="run_at" type="string">
+  New time for a one-time schedule, as an ISO 8601 time.
+</ParamField>
+
+<ParamField body="visibility" type="string">
+  `private` or `team`.
+</ParamField>
+
+<ParamField body="resume_session_id" type="string | null">
+  Conversation to wake on each run, or null to start a fresh session every time.
+</ParamField>
+
 <ParamField body="slack_integration_id" type="string | null">
   New Slack integration. Travels with `slack_channel_id`.
 </ParamField>
 
 <ParamField body="slack_channel_id" type="string | null">
   New Slack channel. Travels with `slack_integration_id`.
+</ParamField>
+
+<ParamField body="teams_integration_id, teams_channel_id, email_integration_id, email_to, whatsapp_integration_id, whatsapp_to" type="string | null">
+  The other post targets, in the same pairs as on [create](/cloud-api/scheduled-agents/create). A schedule keeps at most one.
 </ParamField>
 
 ## Response

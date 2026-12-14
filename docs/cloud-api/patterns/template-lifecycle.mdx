@@ -309,7 +309,7 @@ runtm-api skills update <id> --owner-team <team_id>     # restrict visibility to
 runtm-api skills facets --template <template_id>        # label counts before filtering a list
 runtm-api skills import --source github_url --uri https://github.com/acme/skills/blob/main/deploy/SKILL.md
 runtm-api skills import --source github_repo --uri acme/skills --ref main --attach-repo acme/api --attach-all
-runtm-api skills upload-file <id> --file ./data/lookup.csv --path data/lookup.csv --binary   # binary or oversized file, max 5 MiB
+runtm-api skills upload-file <id> --file ./data/lookup.csv --path data/lookup.csv   # binary by default (--mode text for text), max 5 MiB
 ```
 
 `resync`, `lock`, `unlock` and `facets` exist on `mcp` as well. Common flags on every list: `--page-size`, `--page-token`. Every delete needs `--yes`.

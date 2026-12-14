@@ -67,7 +67,7 @@ Many internal MCP servers sit behind Okta. Okta doesn't let apps register themse
 - **Edit without retyping the secret.** Leave **Client secret** blank to keep the stored one.
 - **Removing the app** sends sign-in back to automatic registration, and existing connections show an error on their next refresh.
 - **Other providers.** Choose **Custom OAuth app** and enter the issuer URL. It must use `https`.
-- **Members can't sign in to OAuth MCP servers yet.** Today, only admins can create OAuth connections, and personal MCP servers can't use OAuth.
+- **Members sign in as themselves.** Once the app is set up, any member can click **Sign in with OAuth** and pick **Personal** to connect their own Okta account. Org-wide and agent connections need an admin. An admin can turn personal connections off for the server under **Allow personal connections**.
 
 ### If sign-in fails
 

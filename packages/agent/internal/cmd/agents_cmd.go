@@ -44,6 +44,7 @@ agent), an evaluation rubric (evaluator_criteria), and a budget (economics).
   runtm-api agents create --name Donna --instructions 'Be terse.'
   runtm-api agents update <id> --evaluator-criteria '{"categories":[{"key":"resolution","description":"...","success_criteria":"..."}]}'
   runtm-api agents scorecard --days 30
+  runtm-api agents runtime                 # Root, the org's own Runtime agent
 
 With --type, commands operate on the trigger integrations that launch
 sessions on events:
@@ -68,6 +69,7 @@ integrations:write scope; trigger writes additionally need admin/owner role.`,
 		newAgentTriggerCredentials(rt),
 		newAgentScorecard(rt),
 	)
+	addAgentExtras(cmd, rt)
 	return cmd
 }
 
@@ -289,12 +291,16 @@ func emailIntegrationByID(rt *Runtime, c *client.Client, listPath, id string) er
 // rosterOnlyFlags and integrationOnlyFlags gate the shared update/create flag
 // set: the roster and the trigger integrations accept different fields, and a
 // silent mismatch would drop the edit on the floor.
+//
+// --model is shared: on a roster agent it sets default_model, on a trigger it
+// sets config.default_model. Both mean "the model its coding agent runs".
 var rosterOnlyFlags = []string{
 	"description", "instructions", "avatar", "evaluator-criteria", "economics", "clear-template", "access-grant",
-	"proactive", "no-proactive", "memory-file", "clear-memory",
+	"proactive", "no-proactive", "memory-file", "clear-memory", "checkin-cron",
+	"personal", "max-run-minutes", "clear-model", "callable-by", "owner-team", "computer",
 }
 var integrationOnlyFlags = []string{
-	"github-repo", "rate-limit", "service-user", "model", "config", "enabled", "disabled",
+	"github-repo", "rate-limit", "service-user", "config", "enabled", "disabled",
 }
 
 func checkFlagsForMode(cmd *cobra.Command, agentType string) error {
@@ -392,7 +398,73 @@ func rosterBody(cmd *cobra.Command, name, description, instructions, avatarJSON,
 		// An empty string clears it.
 		body["memory"] = ""
 	}
+	if cmd.Flags().Changed("checkin-cron") {
+		cron, _ := cmd.Flags().GetString("checkin-cron")
+		body["checkin_cron"] = cron
+	}
+	if cmd.Flags().Changed("personal") {
+		on, _ := cmd.Flags().GetBool("personal")
+		body["personal"] = on
+	}
+	if cmd.Flags().Changed("max-run-minutes") {
+		minutes, _ := cmd.Flags().GetInt("max-run-minutes")
+		if minutes < minMaxRunMinutes || minutes > maxMaxRunMinutes {
+			return nil, fmt.Errorf("--max-run-minutes must be between %d and %d (72 hours)", minMaxRunMinutes, maxMaxRunMinutes)
+		}
+		body["max_run_minutes"] = minutes
+	}
+	if cmd.Flags().Changed("model") {
+		if cmd.Flags().Changed("clear-model") {
+			return nil, fmt.Errorf("--model and --clear-model are mutually exclusive")
+		}
+		model, _ := cmd.Flags().GetString("model")
+		body["default_model"] = model
+	}
+	if cmd.Flags().Changed("clear-model") {
+		// Explicit null runs the coding agent's own default.
+		body["default_model"] = nil
+	}
+	if cmd.Flags().Changed("callable-by") {
+		raw, _ := cmd.Flags().GetString("callable-by")
+		callable, err := parseJSONObject(raw)
+		if err != nil {
+			return nil, fmt.Errorf("--callable-by: %w", err)
+		}
+		body["callable_by"] = callable
+	}
+	if cmd.Flags().Changed("owner-team") {
+		team, _ := cmd.Flags().GetString("owner-team")
+		body["owner_team_id"] = team
+	}
+	if cmd.Flags().Changed("computer") {
+		if cmd.Flags().Changed("template") {
+			return nil, fmt.Errorf("--computer and --template are mutually exclusive: --template shares an existing computer")
+		}
+		raw, _ := cmd.Flags().GetString("computer")
+		computer, err := parseJSONObject(raw)
+		if err != nil {
+			return nil, fmt.Errorf("--computer: %w", err)
+		}
+		body["computer"] = computer
+	}
 	return body, nil
+}
+
+// The API's bounds on one run of a roster agent, in minutes.
+const (
+	minMaxRunMinutes = 5
+	maxMaxRunMinutes = 72 * 60
+)
+
+// addRosterRunFlags registers the roster flags create and update share.
+func addRosterRunFlags(cmd *cobra.Command) {
+	cmd.Flags().Bool("proactive", false, "Roster: turn Proactive on: a daily check-in, a brief in every run, and a memory")
+	cmd.Flags().String("checkin-cron", "", "Roster: 5-field UTC cron for the daily check-in, read when --proactive creates it (at most hourly; default 16:00 UTC)")
+	cmd.Flags().String("memory-file", "", "Roster: file holding the agent's memory, as Markdown (at most 8192 bytes)")
+	cmd.Flags().Bool("personal", false, "Roster: a personal agent: runs also use the launcher's own tool and MCP connections (--personal=false: only the agent's and the org's)")
+	cmd.Flags().Int("max-run-minutes", 0, "Roster: how long one run may take, on every channel (5-4320; default 60)")
+	cmd.Flags().String("callable-by", "", `Roster: who may launch it, as JSON: '{"humans":true,"groups":["<group_id>"],"agents":[{"agent_id":"<id>"}]}'; naming anyone closes it to exactly those`)
+	cmd.Flags().String("owner-team", "", "Roster: the group that owns the agent (group id)")
 }
 
 // maxAgentMemoryBytes is the API's cap on a roster agent's memory.
@@ -449,6 +521,9 @@ every linked trigger.
   runtm-api agents update <id> --access-grant '{"scopes":["sessions:read"],"allowed_templates":["gtm-machine"]}'
   runtm-api agents update <id> --proactive                  # a daily check-in and a memory; --no-proactive turns it off
   runtm-api agents update <id> --memory-file ./MEMORY.md    # what it remembers between runs (at most 8192 bytes); --clear-memory empties it
+  runtm-api agents update <id> --personal                   # runs also use the launcher's own connections; --personal=false turns it off
+  runtm-api agents update <id> --max-run-minutes 180 --model opus
+  runtm-api agents update <id> --callable-by '{"humans":false,"agents":[{"agent_id":"<caller_id>"}]}'
 
 With --type, edits the trigger integration:
 
@@ -469,7 +544,7 @@ With --type, edits the trigger integration:
 					return err
 				}
 				if len(body) == 0 {
-					return fmt.Errorf("pass at least one field to update (--name, --description, --instructions, --avatar, --template/--clear-template, --agent, --evaluator-criteria, --economics, --access-grant, --proactive/--no-proactive, --memory-file/--clear-memory)")
+					return fmt.Errorf("pass at least one field to update (--name, --description, --instructions, --avatar, --template/--clear-template, --agent, --model/--clear-model, --evaluator-criteria, --economics, --access-grant, --personal, --max-run-minutes, --callable-by, --owner-team, --proactive/--no-proactive, --checkin-cron, --memory-file/--clear-memory)")
 				}
 				c, _, err := requireOrgClient(rt, "agents")
 				if err != nil {
@@ -477,8 +552,8 @@ With --type, edits the trigger integration:
 				}
 				resp, err := c.PatchJSON(rosterItemPath(args[0]), body)
 				if err == nil {
-					if flags := ignoredByAnOlderServer(resp, body); len(flags) > 0 {
-						return fmt.Errorf("this Runtime server ignored %s (it is older than this CLI and has no Proactive agents yet), so that was not saved. Anything else in this command was", strings.Join(flags, " and "))
+					if ignored := olderServerError(resp, body); ignored != nil {
+						return ignored
 					}
 				}
 				return runJSON(rt, resp, err)
@@ -560,10 +635,10 @@ With --type, edits the trigger integration:
 	cmd.Flags().StringVar(&econJSON, "economics", "", `Roster: task values + budget as JSON, e.g. '{"tasks":{"triage":{"value_usd":10,"minutes":20}},"budget":{"monthly_usd_cap":50}}'`)
 	cmd.Flags().Bool("clear-template", false, "Roster: clear the default template (fans out to linked triggers)")
 	cmd.Flags().String("access-grant", "", accessGrantHelp)
-	cmd.Flags().Bool("proactive", false, "Roster: turn Proactive on: a daily check-in, a brief in every run, and a memory")
+	addRosterRunFlags(cmd)
 	cmd.Flags().Bool("no-proactive", false, "Roster: turn Proactive off (its daily check-in is switched off)")
-	cmd.Flags().String("memory-file", "", "Roster: file holding the agent's memory, as Markdown (at most 8192 bytes)")
 	cmd.Flags().Bool("clear-memory", false, "Roster: empty the agent's memory")
+	cmd.Flags().Bool("clear-model", false, "Roster: clear the default model (the coding agent's own default runs)")
 	cmd.Flags().StringVar(&agent, "agent", "", "Default coding agent to launch (claude-code, codex, ...)")
 	cmd.Flags().StringVar(&template, "template", "", "Default org template for launched sessions")
 	cmd.Flags().StringVar(&githubRepo, "github-repo", "", "Integrations: default GitHub repo (owner/repo)")
@@ -571,7 +646,7 @@ With --type, edits the trigger integration:
 	cmd.Flags().StringVar(&serviceUser, "service-user", "", "Integrations: runtime user id sessions run as")
 	cmd.Flags().BoolVar(&enabled, "enabled", false, "Integrations: enable (use --disabled to turn off)")
 	cmd.Flags().Bool("disabled", false, "Integrations: disable")
-	cmd.Flags().StringVar(&model, "model", "", "Integrations: default model (sets config.default_model)")
+	cmd.Flags().StringVar(&model, "model", "", "Default model its coding agent runs, e.g. opus or gpt-6-astra (roster: default_model; integrations: config.default_model)")
 	cmd.Flags().StringVar(&configJSON, "config", "", "Integrations: merge raw JSON into config (triggers, system_instructions, *_template_map, ...)")
 	return cmd
 }
@@ -708,6 +783,11 @@ to it afterwards.
 
   runtm-api agents create --name Donna --instructions 'Be terse.' \
     --template gtm-machine --evaluator-criteria '{"categories":[{"key":"resolution","description":"...","success_criteria":"..."}]}'
+  runtm-api agents create --name Scout --computer '{"repo":"acme/ops"}' --model opus --proactive
+  runtm-api agents create --name Helper --personal          # uses each launcher's own connections
+
+Without --template or --computer the agent gets its own blank computer when
+one can be made (needs templates:write); --template shares an existing one.
 
 With --type, creates a trigger integration. Slack, GitHub, and managed
 Linear finish in a browser; email and manual Linear are headless:
@@ -732,11 +812,16 @@ Linear finish in a browser; email and manual Linear are headless:
 					return err
 				}
 				resp, err := c.PostJSON(rosterPath, body)
+				if err == nil {
+					if ignored := olderServerError(resp, body); ignored != nil {
+						return ignored
+					}
+				}
 				return runJSON(rt, resp, err)
 			}
 
-			for _, f := range []string{"description", "instructions", "avatar", "evaluator-criteria", "economics", "access-grant"} {
-				if cmd.Flags().Changed(f) {
+			for _, f := range append([]string{"model"}, rosterOnlyFlags...) {
+				if cmd.Flags().Lookup(f) != nil && cmd.Flags().Changed(f) {
 					return fmt.Errorf("--%s only applies to roster agents; drop --type (bind the trigger to a roster agent afterwards)", f)
 				}
 			}
@@ -771,6 +856,9 @@ Linear finish in a browser; email and manual Linear are headless:
 	cmd.Flags().StringVar(&criteriaJSON, "evaluator-criteria", "", `Roster: evaluation rubric as JSON ('{"categories":[{"key":"...","description":"...","success_criteria":"..."}]}'); runs are graded per category`)
 	cmd.Flags().StringVar(&econJSON, "economics", "", "Roster: task values + budget as JSON")
 	cmd.Flags().String("access-grant", "", accessGrantHelp)
+	addRosterRunFlags(cmd)
+	cmd.Flags().String("model", "", "Roster: default model its coding agent runs, e.g. opus or gpt-6-astra")
+	cmd.Flags().String("computer", "", `Roster: its own computer, as JSON: '{}' for a blank one, or '{"repo":"owner/repo","branch":"main"}' (not with --template)`)
 	cmd.Flags().StringVar(&agent, "agent", "", "Coding agent to launch (claude-code, codex, ...)")
 	cmd.Flags().StringVar(&template, "template", "", "Default org template for launched sessions")
 	cmd.Flags().StringVar(&githubRepo, "github-repo", "", "Default GitHub repo (owner/repo) for launched sessions")
@@ -992,11 +1080,20 @@ func writeGitHubManifestPage(name, createURL string, manifest json.RawMessage) (
 	return f.Name(), nil
 }
 
-// ignoredByAnOlderServer names the Proactive flags a server took no notice of.
+// olderServerError reports the flags an older server dropped, or nil.
+func olderServerError(resp []byte, body map[string]any) error {
+	flags := ignoredByAnOlderServer(resp, body)
+	if len(flags) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this Runtime server ignored %s (it is older than this CLI), so that was not saved. Anything else in this command was", strings.Join(flags, " and "))
+}
+
+// ignoredByAnOlderServer names the newer roster flags a server took no notice of.
 //
 // Every sandbox updates this CLI on its own, so it can be newer than the server
 // it talks to. A server from before Proactive agents drops the fields it does
-// not know and answers 200 with an agent that has neither: without this check
+// not know and answers 200 with an agent that lacks them: without this check
 // the command would report a switch or a memory that was never saved.
 func ignoredByAnOlderServer(resp []byte, body map[string]any) []string {
 	var answer map[string]json.RawMessage
@@ -1007,6 +1104,8 @@ func ignoredByAnOlderServer(resp []byte, body map[string]any) []string {
 	for _, field := range []struct{ key, flag string }{
 		{"proactive", "--proactive"},
 		{"memory", "--memory-file"},
+		{"personal", "--personal"},
+		{"max_run_minutes", "--max-run-minutes"},
 	} {
 		if _, sent := body[field.key]; !sent {
 			continue

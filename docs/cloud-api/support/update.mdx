@@ -1,0 +1,92 @@
+---
+title: "Update Support Ticket"
+api: "PATCH /api/v1/support/tickets/{ticket_id}"
+description: "Edit a ticket, or close or reopen it"
+---
+
+Changes the title or body of one of your tickets, or closes or reopens it. Send only the fields to change. Filing, editing, deleting and commenting share a limit of 10 per person per hour (`429` beyond it).
+
+## Path Parameters
+
+<ParamField path="ticket_id" type="string" required>
+  The ticket ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Body
+
+<ParamField body="title" type="string">
+  Up to 200 characters.
+</ParamField>
+
+<ParamField body="body" type="string">
+  Up to 4,000 characters.
+</ParamField>
+
+<ParamField body="status" type="string">
+  `open` or `closed`.
+</ParamField>
+
+## Response
+
+Returns the updated ticket, with the fields of [Create Support Ticket](/cloud-api/support/create).
+
+## Errors
+
+| Status | Cause |
+|--------|-------|
+| `404` | No such ticket, or it isn't yours |
+| `429` | Over the hourly limit |
+
+<RequestExample>
+```bash cURL
+curl -X PATCH "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{"status": "closed"}'
+```
+
+```python Python
+import requests
+
+resp = requests.patch(
+    "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+    headers={"Authorization": "Bearer runtm_xxx"},
+    json={"status": "closed"},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const resp = await fetch("https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47", {
+    method: "PATCH",
+    headers: { Authorization: "Bearer runtm_xxx", "Content-Type": "application/json" },
+    body: JSON.stringify({"status": "closed"}),
+});
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api support tickets update 3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47 --status closed
+```
+</RequestExample>
+
+<ResponseExample>
+```json 200
+{
+  "id": "3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+  "user_id": "usr_abc123",
+  "organization_id": "org_abc123",
+  "title": "Slack agent stopped replying in #support",
+  "body": "Since 10:00 UTC our support agent has not answered mentions in #support.",
+  "status": "closed",
+  "created_at": "2026-12-14T18:00:00Z",
+  "updated_at": "2026-12-14T19:00:00Z"
+}
+```
+</ResponseExample>

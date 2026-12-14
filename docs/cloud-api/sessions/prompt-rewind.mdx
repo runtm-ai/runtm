@@ -1,17 +1,17 @@
 ---
 title: "Rewind Prompt"
 api: "POST /api/sessions/{session_id}/prompt/rewind"
-description: "Undo the last prompt and its changes"
+description: "Restore a running sandbox's files to a checkpoint"
 ---
 
-Rewinds the session to the state before the last prompt was executed. File changes made by the agent are reverted.
+Restores the files in a running sandbox to their state at a checkpoint. The conversation is kept; only file contents are reverted. Claude Code sessions only.
 
 **Required scope:** `sessions:write`
 
 ## Path Parameters
 
 <ParamField path="session_id" type="string" required>
-  The session ID (e.g. `ses_abc123`).
+  The session ID.
 </ParamField>
 
 ## Headers
@@ -20,61 +20,52 @@ Rewinds the session to the state before the last prompt was executed. File chang
   Bearer token. Example: `Bearer runtm_xxx`
 </ParamField>
 
+## Request Body
+
+<ParamField body="checkpoint_id" type="string" required>
+  The checkpoint to restore. Claude Code records one per user message.
+</ParamField>
+
 ## Response
+
+<ResponseField name="status" type="string">
+  `rewound`.
+</ResponseField>
 
 <ResponseField name="session_id" type="string">
   Session ID.
 </ResponseField>
 
-<ResponseField name="rewound" type="boolean">
-  Whether the rewind was successful.
+<ResponseField name="checkpoint_id" type="string">
+  The checkpoint restored.
 </ResponseField>
 
-<ResponseField name="reverted_files" type="array">
-  List of file paths that were reverted.
-</ResponseField>
+## Errors
+
+| Status | Cause |
+|--------|-------|
+| `400` | The session is not running, or has no agent conversation to rewind |
+| `404` | No such session |
 
 <RequestExample>
 ```bash cURL
-curl -X POST "https://app.runtm.com/api/cloud/sessions/ses_abc123/prompt/rewind" \
-  -H "Authorization: Bearer runtm_xxx"
+curl -X POST "https://app.runtm.com/api/cloud/sessions/a6414511-4430-4e1f-8c51-8ea8824dadec/prompt/rewind" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{"checkpoint_id": "<checkpoint_id>"}'
 ```
 
-```python Python
-import requests
-
-response = requests.post(
-    "https://app.runtm.com/api/cloud/sessions/ses_abc123/prompt/rewind",
-    headers={"Authorization": "Bearer runtm_xxx"},
-)
-
-data = response.json()
-print(f"Reverted {len(data['reverted_files'])} files")
-```
-
-```javascript JavaScript
-const response = await fetch(
-  "https://app.runtm.com/api/cloud/sessions/ses_abc123/prompt/rewind",
-  {
-    method: "POST",
-    headers: { "Authorization": "Bearer runtm_xxx" },
-  }
-);
-
-const data = await response.json();
-console.log(`Reverted ${data.reverted_files.length} files`);
+```bash CLI
+runtm-api session prompt-rewind a6414511-4430-4e1f-8c51-8ea8824dadec --checkpoint <checkpoint_id>
 ```
 </RequestExample>
 
 <ResponseExample>
 ```json 200
 {
-  "session_id": "ses_abc123",
-  "rewound": true,
-  "reverted_files": [
-    "/src/routes/users.ts",
-    "/src/middleware/validate.ts"
-  ]
+  "status": "rewound",
+  "session_id": "a6414511-4430-4e1f-8c51-8ea8824dadec",
+  "checkpoint_id": "<checkpoint_id>"
 }
 ```
 </ResponseExample>

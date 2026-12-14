@@ -217,8 +217,9 @@ Read [Define how it works](/build/how-it-works/overview). The runbook is a skill
        - monitor: one shared attribute or a spike under 3x baseline.
        - block: many cards from one source, or a prior blocked case.
        Before writing block, run:
-       `runtm-approval request --kind block_recommendation --message "<alert id>: <one line reason>" --required-role admin --wait`
-       Exit 0: write block. Exit 1: write monitor and quote the note.
+       `runtm-approval request --kind block_recommendation --message "<alert id>: <one line reason>" --required-role admin`
+       The run stops until a person decides, then resumes. Run the same request again:
+       exit 0, write block. Exit 1, write monitor and quote the note.
     7. End the run with the packets. The grader reads your last message.
     ```
 
@@ -326,7 +327,6 @@ Read [Prove it works and iterate](/build/launch-and-iterate). No guardrail exist
     cli: runtm-api scheduled-agents update <scheduled_agent_id> --prompt "Run the fraud-review-packet skill for Radar review <review_id> only."
     cli: runtm-api scheduled-agents run-now <scheduled_agent_id>
     cli: runtm-api session approvals list <session_id>
-    cli: runtm-api session approvals resolve <session_id> <approval_id> --approve --note "Confirmed 38 distinct cards from one IP"
     ```
 
     </Visibility>
@@ -486,7 +486,7 @@ Read [Add guardrails and approvals](/build/guardrails-and-approvals). This agent
 ## What stays human
 
 - **Every enforcement action.** Blocks, refunds, limit changes and Radar rule edits happen in Stripe by an analyst, using the packet as evidence. The agent's credential cannot do them and the allowlist denies the commands anyway.
-- **Every `block` recommendation.** The runbook requests an approval with `--required-role admin` and waits. The request appears on the session card under **Sessions** and in `runtm-api session approvals list`. It is not delivered to Slack; someone with the admin role resolves it on the board or with the CLI. Rejected means the packet says `monitor` and quotes the note.
+- **Every `block` recommendation.** The runbook requests an approval with `--required-role admin` and waits. Admins get an email, the request appears on the session card and in the **Approvals** inbox, and a scheduled run that posts to Slack gets an Approve and Reject card there. An admin resolves it in any of those places; an API key cannot. Rejected means the packet says `monitor` and quotes the note.
 - **The rubric.** When the grader and the analyst disagree, the analyst is right and the success criteria change.
 
 ## Gotchas

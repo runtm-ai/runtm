@@ -203,12 +203,17 @@ func newGuardrailsCleanup(rt *Runtime) *cobra.Command {
 	var yes bool
 	cmd := &cobra.Command{
 		Use:   "cleanup",
-		Short: "Force-destroy stuck org sessions (DELETE /api/organizations/{org_id}/cleanup, admin only)",
+		Short: "Strip the org's data before deleting it (DELETE /api/organizations/{org_id}/cleanup, org owner only)",
+		Long: `The step before deleting an organization: every org session and API key
+becomes a personal one of its creator, and the org's preferences (its
+guardrails, limits and instructions) are deleted. Nothing is destroyed, but
+the org loses all of it, and there is no undo. Not a way to clear stuck
+sessions: use 'runtm-api session destroy' for those.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !yes {
 				rt.WriteObject(map[string]any{
 					"error": "Destructive operation requires --yes to confirm.",
-					"hint":  "Cleanup tears down all stuck org sessions. Pass --yes when you are sure.",
+					"hint":  "Cleanup moves every org session and API key to its creator and deletes the org's preferences, before the org itself is deleted. Pass --yes when you are sure.",
 				})
 				return errSilent
 			}

@@ -1,0 +1,78 @@
+---
+title: "Agent settings"
+description: "The settings on every roster agent: Personal agent, Max run time, Proactive, and Access control (owning group, who may launch, kill switch). Read before deciding who can change an agent, who can start it from Slack, Teams, Linear or anywhere else, or whose credentials its runs use."
+---
+
+Every agent on the roster has the same settings at the bottom of its profile. Two of them decide most of how an agent behaves in your organization: its **owning group** decides who can change it, and **Who may launch this agent** decides who can put it to work.
+
+## Personal agent
+
+Off by default, which makes the agent a **team agent**.
+
+- **Team agent (off).** Runs use only the agent's own connections and the organization's, never a person's. Whoever starts the run, the agent reaches every tool as itself.
+- **Personal agent (on).** Runs act as the person who started them and can use that person's own connections first.
+
+[Tools](/concepts/tools#which-connection-a-run-uses) has the full order and worked examples.
+
+## Max run time
+
+How long one run may take before it is stopped: from 5 minutes to 72 hours (4320 minutes), 60 by default. It applies on every channel. Some computers stop runs sooner.
+
+## Proactive (Beta)
+
+The agent checks in once a day and speaks up only when something needs a person. Change when and where it posts under the agent's **Schedules**. See [Proactive agents](/build/how-it-works/proactive).
+
+## Access control
+
+Who owns the agent, and who may set it running. **Made by** shows who created it.
+
+### Owning group: who can change it
+
+The owning group is the set of people who can edit the agent: its instructions, skills, tools, settings, and whether it's disabled or deleted.
+
+- **With an owning group,** only that group's members can edit it. Admins can too, unless the organization uses the `group` access model, where membership is the only rule.
+- **Without one,** any member can edit it.
+- **Approvals** this agent asks for go to its owning group, unless the request names someone else.
+
+Every member still sees every agent on the roster, with who owns it and who may run it. Ownership limits changes, not visibility.
+
+### Who may launch this agent: who can put it to work
+
+A list of groups and agents allowed to start a run of this agent. It applies the same way wherever the run starts: the dashboard, Home, an API key, Slack, Microsoft Teams, Linear, GitHub, GitLab, email, WhatsApp and SMS.
+
+On a channel, Runtime finds the Runtime member whose email matches the sender's (their Slack or Teams profile, Linear account, email address and so on) and checks that person against the list. A sender who isn't on it can't start the agent there either.
+
+- **Nothing named (the default):** anyone in the organization, and no agents.
+- **Naming a group or an agent closes it to exactly those.** Name only another agent and no person can start it; it becomes delegation-only.
+- **Agents never launch each other by default.** An agent can start this one only if it's named here, and each of those links can require an approval first.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api agents update <agent_id> --owner-team <group_id>
+cli: runtm-api agents update <agent_id> --callable-by '{"humans":true,"groups":["<group_id>"],"agents":[{"agent_id":"<caller_agent_id>"}]}'
+```
+
+`humans: false` bars every person, admins included. [Trigger a subagent](/cloud-api/patterns/subagents) covers agent-to-agent launches.
+
+</Visibility>
+
+### Kill switch
+
+**Disable agent** refuses every launch, on every channel, and revokes the agent's keys immediately. **Enable** brings it back. Disabling takes the same rights as deleting: the owning group, or the creator or an admin when there is none.
+
+<Visibility for="agents">
+
+```text
+cli: runtm-api agents disable <agent_id>
+cli: runtm-api agents enable <agent_id>
+```
+
+</Visibility>
+
+## Related
+
+- [Tools](/concepts/tools): which connection a team or personal agent uses
+- [Organizations](/concepts/organizations#groups-and-ownership): groups and the access model
+- [Triggers](/build/how-it-works/triggers): the channels an agent answers on
+- [Root](/concepts/root): Runtime's own agent, which always runs as the person who asked

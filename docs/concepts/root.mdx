@@ -1,0 +1,36 @@
+---
+title: "Root"
+description: "Root, Runtime's own agent: what it can do, whose rights it runs with, where to reach it (Home, Run agent, Slack), and which of your connections it loads. Read before asking Root to set something up, or when Root refuses a Slack mention."
+---
+
+Root is Runtime's own agent. Ask it anything about the platform, or have it do the setup for you: connect tools and integrations, set up computers, skills and guardrails, and create, test or fix your other agents. It reads these docs and uses the `runtm-api` CLI, so it can do in Runtime whatever you can.
+
+Every organization has one Root. It isn't on the agent roster, and it can't be deleted or disabled.
+
+## It works as you
+
+Root is a [personal agent](/concepts/tools#which-connection-a-run-uses) that always runs as the person who asked:
+
+- **Your rights, not more.** Its key carries your own permissions, minus creating API keys. If you can't change guardrails, neither can Root when you ask it.
+- **Your runs.** Its runs are yours and private to you, like a run you start yourself.
+- **Your connections.** It uses your personal tool and MCP connections, then the org's. See [Tools](/concepts/tools) for the full order.
+
+Changes Root makes apply to your whole organization. It says what it is about to change before it touches integrations, guardrails or agents, and confirms anything it can't undo. When a job belongs to one of your roster agents, it sets that agent up and hands off.
+
+## Where to reach it
+
+- **Home.** The box on Home runs Root unless you pick a roster agent in the picker.
+- **Run agent (⌘K, Ctrl+K on Windows and Linux).** The same box, from any page.
+- **Slack.** Mention **@Runtime** in a channel, or DM it. Root runs as the member whose Slack email matches their Runtime account. A Slack user who isn't a member is refused, with a note to ask an admin to invite the email on their Slack profile. It never falls back to the person who installed the app.
+
+## The tools it starts with
+
+A Root run loads every tool and MCP server you're allowed to use, in the background, so it can work with them without you attaching anything. A connection an admin has turned off for personal use isn't loaded.
+
+While a Root run is going, the **Connectors** menu under the message box lists them. Switch one off for this run, or follow **Connect more tools** to add another.
+
+## Related
+
+- [Tools](/concepts/tools): connection scopes and which one a run uses
+- [Triggers](/build/how-it-works/triggers): Slack and the other channels your own agents answer on
+- [Agent CLI](/cloud-api/agent-cli): the `runtm-api` commands Root runs, including `runtm-api agents runtime`

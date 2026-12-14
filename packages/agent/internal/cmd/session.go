@@ -380,6 +380,8 @@ func newSessionPrompt(rt *Runtime) *cobra.Command {
 		planMode    bool
 		continueSes string
 		newSession  bool
+		effort      string
+		fast        bool
 	)
 	cmd := &cobra.Command{
 		Use:   "prompt <session_id> <prompt>",
@@ -409,6 +411,12 @@ Terminates with an event named "done". For background runs, use
 			if newSession {
 				body["new_session"] = true
 			}
+			if effort != "" {
+				body["effort"] = effort
+			}
+			if fast {
+				body["fast"] = true
+			}
 
 			path := "/v0/sessions/" + url.PathEscape(args[0]) + "/prompt"
 			return c.StreamSSE(path, body, rt.Stdout)
@@ -418,6 +426,8 @@ Terminates with an event named "done". For background runs, use
 	cmd.Flags().BoolVar(&planMode, "plan-mode", false, "Read-only plan mode")
 	cmd.Flags().StringVar(&continueSes, "continue-session", "", "Claude Code session ID to resume")
 	cmd.Flags().BoolVar(&newSession, "new-session", false, "Force a new agent session instead of resuming")
+	cmd.Flags().StringVar(&effort, "effort", "", "Reasoning effort. Claude: low, medium, high, xhigh, max; Codex: none, minimal, low, medium, high, xhigh")
+	cmd.Flags().BoolVar(&fast, "fast", false, "Fast mode (about 2x faster at 2x the price): Opus and Fable models on the user's own API key only")
 	return cmd
 }
 

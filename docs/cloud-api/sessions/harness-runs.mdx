@@ -1,0 +1,179 @@
+---
+title: "Create Harness Run"
+api: "POST /api/v0/sessions/{session_id}/harness-runs"
+description: "Run one isolated, headless turn on a session's coding agent and get back its text and tool calls"
+---
+
+Runs one headless turn on the session's coding agent and returns its answer and tool calls once it ends. It is a fresh conversation: the session's tabs, prompt history and agent status are untouched.
+
+Use it from code inside the sandbox that needs the agent but can't start it, because sandbox commands never see the model key. Skill evals use it to test a skill on the session's own coding agent and model, on any harness.
+
+**Required scope:** `sessions:prompt`. A session's own key (`RUNTM_API_KEY` inside the sandbox) can only start runs in that session. At most 3 runs at once per session.
+
+## Path Parameters
+
+<ParamField path="session_id" type="string" required>
+  The session ID. Its sandbox must be running.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Body
+
+<ParamField body="prompt" type="string" required>
+  The prompt (1 to 200,000 characters).
+</ParamField>
+
+<ParamField body="harness" type="string">
+  One of the session's coding agents, for example `claude-code`, `codex` or `opencode`. Defaults to the session's own.
+</ParamField>
+
+<ParamField body="model" type="string">
+  Defaults to the model of the session's latest prompt, otherwise the coding agent's default.
+</ParamField>
+
+<ParamField body="skills" type="array">
+  Up to 5 skills installed for this run only. Each has a `name` (lowercase letters, digits and hyphens) and `content` (the SKILL.md).
+</ParamField>
+
+<ParamField body="max_tool_calls" type="integer">
+  End the run after this many tool calls (1 to 100).
+</ParamField>
+
+<ParamField body="timeout_seconds" type="integer" default="60">
+  Seconds the run may take (1 to 300).
+</ParamField>
+
+## Response
+
+Returns `201` with the finished run.
+
+<ResponseField name="id" type="string">
+  The run ID.
+</ResponseField>
+
+<ResponseField name="session_id" type="string">
+  The session ID.
+</ResponseField>
+
+<ResponseField name="harness" type="string">
+  The coding agent that ran.
+</ResponseField>
+
+<ResponseField name="model" type="string">
+  The model that ran.
+</ResponseField>
+
+<ResponseField name="state" type="string">
+  `succeeded`, `failed`, `timed_out` or `stopped` (hit `max_tool_calls`).
+</ResponseField>
+
+<ResponseField name="text" type="string">
+  The agent's answer.
+</ResponseField>
+
+<ResponseField name="tool_calls" type="array">
+  The tool calls it made, in order: `name` and `input`.
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  Why it failed, when it did.
+</ResponseField>
+
+<ResponseField name="cost_usd" type="number">
+  The run's cost, when the coding agent reports it.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 start time.
+</ResponseField>
+
+<ResponseField name="completed_at" type="string">
+  ISO 8601 end time.
+</ResponseField>
+
+## Errors
+
+| Status | Code | Cause |
+|--------|------|-------|
+| `400` | `HARNESS_NOT_IN_SESSION` | The session doesn't run that coding agent |
+| `400` | `INVALID_SKILL_NAME` | A skill name isn't lowercase letters, digits and hyphens |
+| `403` | `OTHER_SESSION` | A session's own key tried to run in another session |
+| `404` | `SESSION_NOT_FOUND` | No such session, or it was destroyed |
+| `409` | `SESSION_NOT_RUNNING` | The sandbox isn't running |
+| `429` | `TOO_MANY_HARNESS_RUNS` | 3 runs are already going in this session |
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://app.runtm.com/api/v0/sessions/a6414511-4430-4e1f-8c51-8ea8824dadec/harness-runs" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prompt": "Classify this ticket as billing, fraud or other: Card charged twice for one order.",
+    "max_tool_calls": 5
+  }'
+```
+
+```python Python
+import requests
+
+session_id = "a6414511-4430-4e1f-8c51-8ea8824dadec"
+
+resp = requests.post(
+    f"https://app.runtm.com/api/v0/sessions/{session_id}/harness-runs",
+    headers={"Authorization": "Bearer runtm_xxx"},
+    json={
+        "prompt": "Classify this ticket as billing, fraud or other: Card charged twice for one order.",
+        "max_tool_calls": 5,
+    },
+)
+print(resp.json()["text"])
+```
+
+```javascript JavaScript
+const sessionId = "a6414511-4430-4e1f-8c51-8ea8824dadec";
+
+const resp = await fetch(
+  `https://app.runtm.com/api/v0/sessions/${sessionId}/harness-runs`,
+  {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer runtm_xxx",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      prompt: "Classify this ticket as billing, fraud or other: Card charged twice for one order.",
+      max_tool_calls: 5,
+    }),
+  }
+);
+const run = await resp.json();
+```
+
+```bash CLI
+runtm-api session harness-run "$RUNTM_SESSION_ID" 'Classify this ticket: Card charged twice for one order.' \
+  --skill ./triage/SKILL.md --max-tool-calls 5
+```
+</RequestExample>
+
+<ResponseExample>
+```json 201
+{
+  "id": "hr_7c1e9a",
+  "session_id": "a6414511-4430-4e1f-8c51-8ea8824dadec",
+  "harness": "claude-code",
+  "model": "sonnet",
+  "state": "succeeded",
+  "text": "billing",
+  "tool_calls": [],
+  "error": null,
+  "cost_usd": 0.0021,
+  "created_at": "2026-12-14T18:00:00Z",
+  "completed_at": "2026-12-14T18:00:07Z"
+}
+```
+</ResponseExample>

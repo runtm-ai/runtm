@@ -19,7 +19,7 @@ Every recipe below is a `runtm-api session` subcommand. The endpoint behind each
 | Check status while polling | `session status <id>` (polling envelope with `last_prompt`) |
 | Inspect full session metadata | `session get <id>` |
 | Find a session you know something about | `session search -q "<text>" [--agent ...] [--template ...]` |
-| See why an autopilot run stalled | `session approvals list <id>` then `approvals resolve` |
+| See why an autopilot run stalled | `session approvals list <id>`, then ask the approver |
 | Read a run's evaluation verdict | `session grade <id>` |
 | Add a capability without rebuilding | `session load-skills`, `load-mcps`, `load-tools <id> ...` |
 | Move binary artifacts in or out | `session file upload`, `file download <id> ...` |
@@ -111,15 +111,13 @@ Sessions auto-pause after about 20 minutes idle. `exec`, `connect` and the file 
 
 ## Recipe: unblock a stalled autopilot run (approvals)
 
-A run in `agent_status: awaiting_approval` is not broken; it is waiting for a person. List the gates, then resolve:
+A run in `agent_status: awaiting_approval` is not broken; it stopped and is waiting for a person. List the gates to see who it waits on:
 
 ```bash
 runtm-api session approvals list <session_id>
-runtm-api session approvals resolve <session_id> <approval_id> --approve --note "ship it"
-runtm-api session approvals resolve <session_id> <approval_id> --reject --note "wrong repo"
 ```
 
-Who may resolve is enforced server-side: admins and owners always, otherwise the approval's `required_role` or `required_team_id` must match. The session flips back to working and the agent continues from the verdict. How an agent requests one from inside the run is in [Request an approval from inside a run](/guides/recipes/request-approval-from-a-run).
+A person resolves it, not the CLI: on the session card, in the **Approvals** inbox, or on the Slack, Teams or Linear surface where the run started. Approvers also get an email. Resolving with an API key returns 403. Admins and owners can always resolve; otherwise the approval's `required_role` or `required_team_id` must match. The decision resumes the conversation. How an agent requests one from inside the run is in [Request an approval from inside a run](/guides/recipes/request-approval-from-a-run).
 
 ## Recipe: hot-load capabilities into a running session
 

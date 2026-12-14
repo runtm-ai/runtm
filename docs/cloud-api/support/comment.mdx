@@ -1,0 +1,81 @@
+---
+title: "Comment on Support Ticket"
+api: "POST /api/v1/support/tickets/{ticket_id}/comments"
+description: "Reply on a ticket's thread"
+---
+
+Adds a comment to one of your tickets. Runtime staff reply the same way. Filing, editing, deleting and commenting share a limit of 10 per person per hour (`429` beyond it).
+
+## Path Parameters
+
+<ParamField path="ticket_id" type="string" required>
+  The ticket ID.
+</ParamField>
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Body
+
+<ParamField body="body" type="string" required>
+  The comment, up to 4,000 characters.
+</ParamField>
+
+## Response
+
+Returns `201` with the comment: `id`, `ticket_id`, `user_id`, `body`, `created_at`.
+
+## Errors
+
+| Status | Cause |
+|--------|-------|
+| `404` | No such ticket, or it isn't yours |
+| `429` | Over the hourly limit |
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47/comments" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{"body": "It started again at 14:00 UTC."}'
+```
+
+```python Python
+import requests
+
+resp = requests.post(
+    "https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47/comments",
+    headers={"Authorization": "Bearer runtm_xxx"},
+    json={"body": "It started again at 14:00 UTC."},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const resp = await fetch("https://app.runtm.com/api/cloud/v1/support/tickets/3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47/comments", {
+    method: "POST",
+    headers: { Authorization: "Bearer runtm_xxx", "Content-Type": "application/json" },
+    body: JSON.stringify({"body": "It started again at 14:00 UTC."}),
+});
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api support tickets comment 3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47 --body "It started again at 14:00 UTC."
+```
+</RequestExample>
+
+<ResponseExample>
+```json 201
+{
+  "id": "9b1d2e3f-0000-0000-0000-000000000002",
+  "ticket_id": "3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+  "user_id": "usr_abc123",
+  "body": "It started again at 14:00 UTC.",
+  "created_at": "2026-12-14T19:05:00Z"
+}
+```
+</ResponseExample>

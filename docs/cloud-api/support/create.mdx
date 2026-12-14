@@ -1,0 +1,110 @@
+---
+title: "Create Support Ticket"
+api: "POST /api/v1/support/tickets"
+description: "Report a problem, question or feedback to Runtime"
+---
+
+Files a support ticket with Runtime's team. Support tickets reach Runtime's team. You see and change only your own tickets; Runtime staff read every ticket and reply in its comments. Secrets in titles, bodies and comments are redacted before they are stored. Agents can file tickets too, through the Runtime MCP server's `runtm_save_ticket` tool.
+
+Filing, editing, deleting and commenting share a limit of 10 per person per hour (`429` beyond it).
+
+## Headers
+
+<ParamField header="Authorization" type="string" required>
+  Bearer token. Example: `Bearer runtm_xxx`
+</ParamField>
+
+## Body
+
+<ParamField body="title" type="string" required>
+  Up to 200 characters.
+</ParamField>
+
+<ParamField body="body" type="string" required>
+  What happened, up to 4,000 characters.
+</ParamField>
+
+## Response
+
+Returns `201` with the ticket.
+
+<ResponseField name="id" type="string">
+  The ticket ID.
+</ResponseField>
+
+<ResponseField name="user_id" type="string">
+  Who filed it.
+</ResponseField>
+
+<ResponseField name="organization_id" type="string">
+  The org it was filed in. Null for a personal account.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  The title.
+</ResponseField>
+
+<ResponseField name="body" type="string">
+  What happened.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  `open` or `closed`.
+</ResponseField>
+
+<ResponseField name="created_at" type="string">
+  ISO 8601 timestamp.
+</ResponseField>
+
+<ResponseField name="updated_at" type="string">
+  ISO 8601 timestamp of the last edit.
+</ResponseField>
+
+<RequestExample>
+```bash cURL
+curl -X POST "https://app.runtm.com/api/cloud/v1/support/tickets" \
+  -H "Authorization: Bearer runtm_xxx" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Slack agent stopped replying in #support", "body": "Since 10:00 UTC our support agent has not answered mentions in #support."}'
+```
+
+```python Python
+import requests
+
+resp = requests.post(
+    "https://app.runtm.com/api/cloud/v1/support/tickets",
+    headers={"Authorization": "Bearer runtm_xxx"},
+    json={"title": "Slack agent stopped replying in #support", "body": "Since 10:00 UTC our support agent has not answered mentions in #support."},
+)
+print(resp.json())
+```
+
+```javascript JavaScript
+const resp = await fetch("https://app.runtm.com/api/cloud/v1/support/tickets", {
+    method: "POST",
+    headers: { Authorization: "Bearer runtm_xxx", "Content-Type": "application/json" },
+    body: JSON.stringify({"title": "Slack agent stopped replying in #support", "body": "Since 10:00 UTC our support agent has not answered mentions in #support."}),
+});
+const data = await resp.json();
+```
+
+```bash CLI
+runtm-api support tickets create --title "Slack agent stopped replying in #support" \
+  --body "Since 10:00 UTC our support agent has not answered mentions in #support."
+```
+</RequestExample>
+
+<ResponseExample>
+```json 201
+{
+  "id": "3f2a9c1e-8b4d-4e7a-9f10-2c6d5e8b1a47",
+  "user_id": "usr_abc123",
+  "organization_id": "org_abc123",
+  "title": "Slack agent stopped replying in #support",
+  "body": "Since 10:00 UTC our support agent has not answered mentions in #support.",
+  "status": "open",
+  "created_at": "2026-12-14T18:00:00Z",
+  "updated_at": null
+}
+```
+</ResponseExample>

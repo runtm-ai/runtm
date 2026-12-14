@@ -66,8 +66,8 @@ This is the core "fire and forget" endpoint for programmatic agent workflows. It
   Max session lifetime in minutes (1–1440, default 60).
 </ParamField>
 
-<ParamField body="prompt_timeout_minutes" type="integer" default={15}>
-  Max minutes for prompt execution before timeout (1–120).
+<ParamField body="prompt_timeout_minutes" type="integer">
+  Max minutes for prompt execution before timeout (1–120). Omitted, it is the agent's max run time (`max_run_minutes`), or 60 for a session with no agent or an agent without one. The sandbox provider's own limit caps it.
 </ParamField>
 
 <ParamField body="github_repo" type="object">
