@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/runtm-ai/runtm/packages/agent/internal/client"
 	"github.com/spf13/cobra"
 )
 
@@ -38,7 +39,10 @@ body_token or hmac_sha256 moves it to a header, a body field or a signature.
 Event filters are checked before a run starts: --only-if-contains keeps
 events whose payload contains any phrase; --skip-if-contains drops events that
 contain any phrase (up to 10 phrases of 100 characters each, case-insensitive).
-A filtered delivery starts nothing and doesn't count toward the rate limit.`,
+A filtered delivery starts nothing and doesn't count toward the rate limit.
+
+update keeps what you don't pass: changing --auth-header keeps the auth method,
+and changing one filter list keeps the other.`,
 	}
 	cmd.AddCommand(
 		newWebhookTriggersList(rt),
@@ -85,32 +89,60 @@ func newWebhookTriggersGet(rt *Runtime) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			resp, err := c.Get(webhookTriggersListPath, nil)
+			raw, err := findWebhookTrigger(c, args[0])
 			if err != nil {
 				return err
 			}
-			var list struct {
-				Integrations []json.RawMessage `json:"integrations"`
+			if raw == nil {
+				return webhookTriggerNotFound(rt)
 			}
-			if err := json.Unmarshal(resp, &list); err != nil {
-				return fmt.Errorf("unexpected list response: %w", err)
-			}
-			for _, raw := range list.Integrations {
-				var item struct {
-					ID string `json:"id"`
-				}
-				if json.Unmarshal(raw, &item) == nil && item.ID == args[0] {
-					rt.WriteJSON(raw)
-					return nil
-				}
-			}
-			rt.WriteObject(map[string]any{
-				"error": "No webhook trigger found",
-				"hint":  "Run `runtm-api webhook-triggers list` to discover valid IDs.",
-			})
-			return errSilent
+			rt.WriteJSON(raw)
+			return nil
 		},
 	}
+}
+
+// findWebhookTrigger returns one trigger from the list, or nil when no trigger
+// has that ID. The API has no single-item GET.
+func findWebhookTrigger(c *client.Client, id string) (json.RawMessage, error) {
+	resp, err := c.Get(webhookTriggersListPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	var list struct {
+		Integrations []json.RawMessage `json:"integrations"`
+	}
+	if err := json.Unmarshal(resp, &list); err != nil {
+		return nil, fmt.Errorf("unexpected list response: %w", err)
+	}
+	for _, raw := range list.Integrations {
+		var item struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &item) == nil && item.ID == id {
+			return raw, nil
+		}
+	}
+	return nil, nil
+}
+
+func webhookTriggerNotFound(rt *Runtime) error {
+	rt.WriteObject(map[string]any{
+		"error": "No webhook trigger found",
+		"hint":  "Run `runtm-api webhook-triggers list` to discover valid IDs.",
+	})
+	return errSilent
+}
+
+// webhookTriggerState is the part of a stored trigger that update merges into:
+// the API replaces auth and event_filters whole, so a partial edit must carry
+// the fields it doesn't change.
+type webhookTriggerState struct {
+	Auth         map[string]any `json:"auth"`
+	EventFilters struct {
+		OnlyIfContains []string `json:"only_if_contains"`
+		SkipIfContains []string `json:"skip_if_contains"`
+	} `json:"event_filters"`
 }
 
 // webhookTriggerFlags are shared by create and update.
@@ -134,9 +166,21 @@ func (f *webhookTriggerFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.configJSON, "config", "", "Merge raw JSON into config (e.g. teams_post)")
 }
 
-// body builds the request. onlyChanged (update) sends only flags that were set;
-// passing either filter flag replaces both filter lists.
-func (f *webhookTriggerFlags) body(cmd *cobra.Command, onlyChanged bool) (map[string]any, error) {
+// webhookTriggerAuthOrFiltersChanged reports whether the request will carry
+// auth or event_filters, the two objects the API replaces whole.
+func webhookTriggerAuthOrFiltersChanged(cmd *cobra.Command) bool {
+	for _, name := range []string{"auth-method", "auth-header", "auth-body-field", "only-if-contains", "skip-if-contains"} {
+		if cmd.Flags().Changed(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// body builds the request. onlyChanged (update) sends only flags that were set.
+// On update, existing is the stored trigger: auth and event_filters start from
+// it, so changing one auth field or one filter list keeps the rest.
+func (f *webhookTriggerFlags) body(cmd *cobra.Command, onlyChanged bool, existing *webhookTriggerState) (map[string]any, error) {
 	set := func(name string) bool { return !onlyChanged || cmd.Flags().Changed(name) }
 	b := map[string]any{}
 	for flag, kv := range map[string][2]string{
@@ -151,19 +195,39 @@ func (f *webhookTriggerFlags) body(cmd *cobra.Command, onlyChanged bool) (map[st
 	}
 	if cmd.Flags().Changed("auth-method") || cmd.Flags().Changed("auth-header") || cmd.Flags().Changed("auth-body-field") {
 		auth := map[string]any{}
-		if f.authMethod != "" {
-			auth["method"] = f.authMethod
+		if existing != nil {
+			for k, v := range existing.Auth {
+				if v != nil {
+					auth[k] = v
+				}
+			}
 		}
-		if f.authHeader != "" {
-			auth["header"] = f.authHeader
-		}
-		if f.authBody != "" {
-			auth["body"] = f.authBody
+		for flag, kv := range map[string][2]string{
+			"auth-method":     {"method", f.authMethod},
+			"auth-header":     {"header", f.authHeader},
+			"auth-body-field": {"body", f.authBody},
+		} {
+			if !cmd.Flags().Changed(flag) {
+				continue
+			}
+			if kv[1] == "" {
+				delete(auth, kv[0])
+			} else {
+				auth[kv[0]] = kv[1]
+			}
 		}
 		b["auth"] = auth
 	}
 	if cmd.Flags().Changed("only-if-contains") || cmd.Flags().Changed("skip-if-contains") {
 		only, skip := f.onlyIf, f.skipIf
+		if existing != nil {
+			if !cmd.Flags().Changed("only-if-contains") {
+				only = existing.EventFilters.OnlyIfContains
+			}
+			if !cmd.Flags().Changed("skip-if-contains") {
+				skip = existing.EventFilters.SkipIfContains
+			}
+		}
 		if only == nil {
 			only = []string{}
 		}
@@ -196,7 +260,7 @@ func newWebhookTriggersCreate(rt *Runtime) *cobra.Command {
 			if f.name == "" || agentID == "" {
 				return fmt.Errorf("--name and --agent-id are required")
 			}
-			body, err := f.body(cmd, false)
+			body, err := f.body(cmd, false, nil)
 			if err != nil {
 				return err
 			}
@@ -233,7 +297,25 @@ func newWebhookTriggersUpdate(rt *Runtime) *cobra.Command {
 		Short: "Change a webhook trigger; only the flags you pass are sent",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			body, err := f.body(cmd, true)
+			c, _, err := requireOrgClient(rt, "webhook triggers")
+			if err != nil {
+				return err
+			}
+			var existing *webhookTriggerState
+			if webhookTriggerAuthOrFiltersChanged(cmd) {
+				raw, err := findWebhookTrigger(c, args[0])
+				if err != nil {
+					return err
+				}
+				if raw == nil {
+					return webhookTriggerNotFound(rt)
+				}
+				existing = &webhookTriggerState{}
+				if err := json.Unmarshal(raw, existing); err != nil {
+					return fmt.Errorf("unexpected trigger: %w", err)
+				}
+			}
+			body, err := f.body(cmd, true, existing)
 			if err != nil {
 				return err
 			}
@@ -245,10 +327,6 @@ func newWebhookTriggersUpdate(rt *Runtime) *cobra.Command {
 			}
 			if len(body) == 0 {
 				return fmt.Errorf("nothing to update: pass at least one flag")
-			}
-			c, _, err := requireOrgClient(rt, "webhook triggers")
-			if err != nil {
-				return err
 			}
 			resp, err := c.PutJSON(webhookTriggerItemPath(args[0]), body)
 			return runJSON(rt, resp, err)

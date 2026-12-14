@@ -100,6 +100,39 @@ func TestWebhookTriggerUpdateSendsOnlyChangedFlags(t *testing.T) {
 	orgResWantBody(t, *body, `{"enabled":false,"rate_limit_per_hour":5}`)
 }
 
+// The API replaces auth and event_filters whole, so update must carry the
+// stored fields the flags don't change.
+const webhookTriggerStored = `{"available":true,"integrations":[{"id":"w1",
+	"auth":{"enabled":true,"method":"hmac_sha256","header":"X-Signature","body":null},
+	"event_filters":{"only_if_contains":["charge.dispute.created"],"skip_if_contains":["livemode:false"]}}]}`
+
+func TestWebhookTriggerUpdateKeepsTheOtherEventFilter(t *testing.T) {
+	rt, calls, body := orgResRuntime(t, webhookTriggerStored)
+	if err := orgResExec(t, NewWebhookTriggersCommand(rt), "update", "w1", "--skip-if-contains", "test_mode"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"GET /v1/webhook-triggers/integrations", "PUT /v1/webhook-triggers/integration/w1"}; fmt.Sprint(*calls) != fmt.Sprint(want) {
+		t.Fatalf("calls = %v, want %v", *calls, want)
+	}
+	orgResWantBody(t, *body, `{"event_filters":{"only_if_contains":["charge.dispute.created"],"skip_if_contains":["test_mode"]}}`)
+}
+
+func TestWebhookTriggerUpdateHeaderKeepsTheAuthMethod(t *testing.T) {
+	rt, _, body := orgResRuntime(t, webhookTriggerStored)
+	if err := orgResExec(t, NewWebhookTriggersCommand(rt), "update", "w1", "--auth-header", "X-New-Signature"); err != nil {
+		t.Fatal(err)
+	}
+	orgResWantBody(t, *body, `{"auth":{"enabled":true,"method":"hmac_sha256","header":"X-New-Signature"}}`)
+}
+
+func TestWebhookTriggerUpdateUnknownIDSendsNothing(t *testing.T) {
+	rt, calls, _ := orgResRuntime(t, `{"available":true,"integrations":[]}`)
+	if err := orgResExec(t, NewWebhookTriggersCommand(rt), "update", "w9", "--auth-method", "url_token"); err != errSilent {
+		t.Fatalf("err = %v, want errSilent", err)
+	}
+	orgResWantCall(t, *calls, "GET /v1/webhook-triggers/integrations")
+}
+
 func TestWebhookTriggerGetFiltersTheList(t *testing.T) {
 	rt, calls, _ := orgResRuntime(t, `{"available":true,"integrations":[{"id":"w1","slug":"a"},{"id":"w2","slug":"b"}]}`)
 	cmd := NewWebhookTriggersCommand(rt)
