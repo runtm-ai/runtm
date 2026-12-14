@@ -124,7 +124,7 @@ Org limits are separate from guardrail content. Under **Guardrails → Limits** 
   </Step>
 
   <Step title="Put approvals in the runbook">
-    Approvals are not a policy you configure; the agent requests one from inside the run when its instructions or a skill say a step needs sign-off. The `runtm-approval` helper is on the sandbox PATH and authenticates with the session's key. Write the call into the skill at the exact step that must wait.
+    There are two ways to make a step wait for a person. For a specific tool call, like a Bash command that contains your deploy command, add a hook of type **Approval** in **Guardrails → Hooks**: the agent stops before the matching call until someone in the group or role you chose approves that exact call, once. For a step that is not a single tool call, the agent requests an approval from inside the run when its instructions or a skill say so. The `runtm-approval` helper is on the sandbox PATH and authenticates with the session's key. Write the call into the skill at the exact step that must wait.
 
     ```bash
     runtm-approval request --kind customer_reply \
@@ -141,7 +141,7 @@ Org limits are separate from guardrail content. Under **Guardrails → Limits** 
   </Step>
 
   <Step title="Resolve approvals from the Sessions board">
-    A pending request flips the session to `awaiting_approval` and shows **Approve** and **Reject** inline on the session card, with the request message in the tooltip. Sessions waiting on a person sit in their own Kanban column. Approvals are not delivered to Slack; the person approving needs the dashboard or the CLI.
+    A pending request flips the session to `awaiting_approval` and shows **Approve** and **Reject** inline on the session card, with the request message in the tooltip. Runs waiting on a person sit in their own Kanban column. **Guardrails → Approvals** lists what waits on you (**For me**) and what you asked others for (**Requested by me**, with **Remind**). The people asked get an email, and a run started from Slack, or a scheduled run that posts to Slack, shows **Approve** and **Reject** in the thread.
 
     <Visibility for="agents">
 
@@ -193,7 +193,7 @@ cli-verify: runtm-api session approvals list <session_id>
 - **Added is not built.** An allowlist rule or hook added or attached after the last build is not in the snapshot. `template get` reports `attachments_changed_since_build: true`. Wait for the automatic rebuild, and read the build logs if it stays `true`. Do not run `template build`.
 - **One network rule flips the default.** With zero rules the sandbox has open egress. With one rule it has deny-all plus that rule. Forgetting `app.runtm.com` breaks the runtm CLI inside the sandbox, and forgetting your package registry breaks skill tooling.
 - **Network rules have no ports.** A host is reachable on every port or not at all.
-- **Approvals are runbook steps, not settings.** The **Approvals** tab under Guardrails describes the concept but does not configure anything. If the skill never calls `runtm-approval`, nothing waits.
+- **An approval waits only where you put one.** Without an **Approval** hook that matches the call, or a `runtm-approval` call in the skill, nothing waits. An Approval hook is a checkpoint the agent is told to respect; pair it with an allowlist `deny` rule for anything that must never run.
 - **An approval with no watcher waits forever.** Scope `--required-role` to a role someone on shift actually holds, or leave it unset so anyone with session access can resolve it. Use `wait --timeout` so the run fails cleanly instead of idling.
 - **Two rules with the same pattern.** Deny beats ask beats allow regardless of order or source, so an org-level `deny` cannot be loosened by a template-level `allow`.
 - **Hooks are harness-specific.** The rules are materialized for the coding harness in the template. Verify on the harness you actually run.
