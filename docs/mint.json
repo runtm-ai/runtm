@@ -105,6 +105,7 @@
       "group": "Platform reference",
       "pages": [
         "concepts/sessions",
+        "concepts/agent-settings",
         "concepts/root",
         "concepts/coding-agents",
         "concepts/templates",

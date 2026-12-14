@@ -55,18 +55,20 @@ A group is a set of members (and agents) inside the org, such as Risk or Support
 
 Templates, skills and agents can be **owned by a group**:
 
-- **Who can see and edit it.** An owned resource is visible only to that group's members, its creator and admins. Everyone else doesn't see it at all: lists skip it and a direct link returns not found.
+- **Who can edit it.** Only that group's members (and admins, unless the org uses the `group` access model) can change it.
+- **Who can see it.** An owned template or skill is visible only to that group's members, its creator and admins: lists skip it and a direct link returns not found. Agents are different: every member sees every agent on the roster, and ownership limits only who can change it.
 - **Approvals.** Approvals an agent asks for go to its owning group, unless the request names someone else.
 
 Set the owner on an agent under **Access control > Owning group**, and on a template or skill from its details.
 
 ### Who may launch an agent
 
-Separately from ownership, **Who may launch this agent** decides who can start it from the dashboard, Home or an API key:
+Separately from ownership, **Who may launch this agent** decides who can start it, wherever the run starts: the dashboard, Home, an API key, Slack, Teams, Linear, GitHub, GitLab, email, WhatsApp or SMS. On a channel, Runtime matches the sender to the Runtime member with the same email and checks that person.
 
 - **By default, everyone in the org, and no agents.** One agent can't launch another until you name it here.
 - **Naming groups or agents closes it to exactly those.** An agent whose only caller is another agent can't be started by a person.
-- Channel triggers (Slack, Teams, email and the rest) are gated by their channel, not by this list.
+
+[Agent settings](/concepts/agent-settings#access-control) walks through every setting.
 
 <Visibility for="agents">
 

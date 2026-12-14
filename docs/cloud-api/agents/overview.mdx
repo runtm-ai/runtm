@@ -105,7 +105,7 @@ All endpoints are organization scoped when the `X-Organization-Id` header is pre
 
 ## Who may launch an agent
 
-`callable_by` is a single allowlist spanning people and agents:
+`callable_by` is a single allowlist spanning people and agents. It applies wherever a run starts: the API, the dashboard, and every channel (Slack, Teams, Linear, GitHub, GitLab, email, WhatsApp, SMS), where the sender is matched to the Runtime member with the same email.
 
 | `callable_by` | Who may launch it |
 |---|---|

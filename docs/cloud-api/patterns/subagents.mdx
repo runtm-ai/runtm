@@ -71,6 +71,8 @@ Each agent carries a `callable_by` allowlist — set it in the dashboard under
 | Both | Either |
 | `humans: false` | No person at all, whatever the lists say — and no admin override |
 
+The same list gates every channel. A Slack, Teams, Linear or email sender is matched to the Runtime member with the same email and checked against it.
+
 **Naming anyone closes the agent to everyone else.** An agent whose only entry
 is another agent is delegation-only: a person calling the API with their own
 key gets `403 AGENT_NOT_CALLABLE`, and it disappears from
