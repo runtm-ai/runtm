@@ -49,6 +49,14 @@ Owners and admins can connect Okta (OIDC) or Duo (SAML) in **Settings â†’ Team â
 2. Verify your email domain by adding the DNS TXT record Runtime shows you. A domain another org has already verified can't be used.
 3. People sign in from the login page with **Continue with SSO**. New users get an account and existing users on the domain are linked. Both join your org as members, even when public signups are closed. Existing roles don't change.
 
+### Require SSO
+
+Once your domain is verified, owners and admins can turn on **Require SSO**. People with an email on that domain can then sign in only through your SSO connection. Password, Google, GitHub and Microsoft sign-ins are refused and send them to the SSO form. Other email domains aren't affected. People already signed in stay signed in until their session ends. Removing the SSO connection also lifts the requirement, so nobody is locked out.
+
+### Sign-in length
+
+**Sign-in length** sets how often members sign in again: while active (the default), 1 hour, 8 hours, 1 day, 7 days or 30 days. It applies with or without SSO. Existing sessions are capped at their next daily renewal. If a person belongs to several organizations, the shortest length wins.
+
 ## API keys and org context
 
 API keys are bound to one context at creation time:
