@@ -14,6 +14,7 @@ import structlog
 from runtm_shared.types import Sandbox, SandboxConfig, SandboxState
 
 from ..config import generate_srt_config, write_config_file
+from ..isolation import srt_available
 from ..state import SandboxStateStore
 from .base import SandboxProvider
 
@@ -171,31 +172,7 @@ class LocalSandboxProvider(SandboxProvider):
         Returns:
             True if srt can run, False otherwise.
         """
-        # Check srt exists
-        if not shutil.which("srt"):
-            return False
-
-        # Check ripgrep exists (srt requires it)
-        # Note: we need the real rg binary, not Claude's alias
-        rg_path = shutil.which("rg")
-        if not rg_path:
-            return False
-
-        # Check it's the real ripgrep (not Claude's --ripgrep alias)
-        try:
-            result = subprocess.run(
-                [rg_path, "--version"],
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            # Real ripgrep outputs "ripgrep X.Y.Z"
-            if "ripgrep" in result.stdout:
-                return True
-        except Exception:
-            pass
-
-        return False
+        return srt_available()
 
     def stop(self, sandbox_id: str) -> None:
         """Stop a sandbox.

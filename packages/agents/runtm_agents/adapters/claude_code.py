@@ -10,7 +10,7 @@ import asyncio
 import json
 import shutil
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import structlog
@@ -57,6 +57,7 @@ class ClaudeCodeAdapter(AgentAdapter):
         *,
         continue_session: str | None = None,
         stream: bool = True,
+        command_wrapper: Callable[[list[str]], list[str]] | None = None,
     ) -> AsyncIterator[AgentOutput]:
         """Execute prompt via Claude Code CLI.
 
@@ -65,6 +66,9 @@ class ClaudeCodeAdapter(AgentAdapter):
             workspace: Working directory for the agent
             continue_session: Claude session ID to continue
             stream: Whether to stream output (always True for now)
+            command_wrapper: turns the ``claude`` argv into the argv that runs
+                it under OS isolation. The command below skips Claude's own permission
+                prompts, so callers must pass this unless the user opted out.
 
         Yields:
             AgentOutput events as they occur
@@ -86,6 +90,9 @@ class ClaudeCodeAdapter(AgentAdapter):
         if continue_session:
             cmd.extend(["--resume", continue_session])
 
+        if command_wrapper:
+            cmd = command_wrapper(cmd)
+
         logger.debug("Running claude command", cmd=cmd, workspace=str(workspace))
 
         # Track results
@@ -99,6 +106,10 @@ class ClaudeCodeAdapter(AgentAdapter):
             process = await asyncio.create_subprocess_exec(
                 *cmd,
                 cwd=workspace,
+                # -p takes the prompt from argv. Without a closed stdin the CLI
+                # waits for piped input and warns on stderr, which this adapter
+                # would report as a failed run.
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
