@@ -57,6 +57,7 @@ class ClaudeCodeAdapter(AgentAdapter):
         *,
         continue_session: str | None = None,
         stream: bool = True,
+        command_prefix: list[str] | None = None,
     ) -> AsyncIterator[AgentOutput]:
         """Execute prompt via Claude Code CLI.
 
@@ -65,6 +66,9 @@ class ClaudeCodeAdapter(AgentAdapter):
             workspace: Working directory for the agent
             continue_session: Claude session ID to continue
             stream: Whether to stream output (always True for now)
+            command_prefix: argv placed before ``claude`` so it runs under OS
+                isolation. The command below skips Claude's own permission
+                prompts, so callers must pass this unless the user opted out.
 
         Yields:
             AgentOutput events as they occur
@@ -85,6 +89,9 @@ class ClaudeCodeAdapter(AgentAdapter):
 
         if continue_session:
             cmd.extend(["--resume", continue_session])
+
+        if command_prefix:
+            cmd = [*command_prefix, *cmd]
 
         logger.debug("Running claude command", cmd=cmd, workspace=str(workspace))
 
