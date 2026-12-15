@@ -43,7 +43,7 @@ def _srt_can_launch() -> bool:
         return False
     try:
         probe = subprocess.run(
-            ["srt", "--", "/bin/echo", "ok"], capture_output=True, text=True, timeout=30
+            ["srt", "-c", "/bin/echo ok"], capture_output=True, text=True, timeout=30
         )
     except Exception:
         return False

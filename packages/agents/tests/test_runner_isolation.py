@@ -58,13 +58,8 @@ async def test_agent_runs_under_srt_with_the_sandbox_config(tmp_path: Path, monk
         "srt",
         "--settings",
         str(config_path),
-        "--",
-        "env",
-        f"TMPDIR={scratch}",
-        f"CLAUDE_CODE_TMPDIR={scratch}",
-        "claude",
-        "-p",
-        "hi",
+        "-c",
+        f"env TMPDIR={scratch} CLAUDE_CODE_TMPDIR={scratch} claude -p hi",
     ]
     assert scratch.is_dir()
     config = json.loads(config_path.read_text())
@@ -74,9 +69,11 @@ async def test_agent_runs_under_srt_with_the_sandbox_config(tmp_path: Path, monk
     assert Path(sandbox.workspace_path) not in config_path.parents
 
 
-async def test_arguments_are_quoted_for_the_shell_srt_runs(tmp_path: Path, monkeypatch) -> None:
-    """srt joins its arguments with spaces and runs the result in a shell."""
+async def test_command_is_one_shell_quoted_string(tmp_path: Path, monkeypatch) -> None:
+    """srt -c runs its string in a shell as given, in every srt version; the
+    separate-arguments form is joined by some versions and re-quoted by others."""
     monkeypatch.delenv("RUNTM_ALLOW_UNSANDBOXED", raising=False)
+    tmp_path = tmp_path / "dir with spaces"
     adapter = RecordingAdapter()
     with patch("runtm_sandbox.isolation.srt_available", return_value=True):
         await collect(make_sandbox(tmp_path), adapter)
@@ -87,9 +84,18 @@ async def test_arguments_are_quoted_for_the_shell_srt_runs(tmp_path: Path, monke
         "srt",
         "--settings",
         str(tmp_path / "sbx_test" / "sandbox-config.json"),
-        "--",
+        "-c",
     ]
-    assert shlex.split(" ".join(wrapped[4:]))[3:] == ["claude", "-p", prompt]
+    assert len(wrapped) == 5
+    scratch = tmp_path / "sbx_test" / "agent-tmp"
+    assert shlex.split(wrapped[4]) == [
+        "env",
+        f"TMPDIR={scratch}",
+        f"CLAUDE_CODE_TMPDIR={scratch}",
+        "claude",
+        "-p",
+        prompt,
+    ]
 
 
 async def test_refuses_to_run_without_isolation(tmp_path: Path, monkeypatch) -> None:

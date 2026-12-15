@@ -79,9 +79,10 @@ def isolated_command_wrapper(sandbox: Sandbox) -> Callable[[list[str]], list[str
     """Write the sandbox's srt config and return a function that turns an argv
     into the argv that runs it under that config.
 
-    srt joins its command arguments with spaces and hands the result to a
-    shell, so each argument is shell-quoted here. Without that, an argument
-    containing spaces is split and one containing ``$`` or ``;`` is evaluated.
+    The command is passed to srt as one shell-quoted string with ``-c``, which
+    srt runs as given. Passing it as separate arguments is not portable: some
+    srt versions join them with spaces (splitting a prompt and evaluating
+    ``$`` or ``;``), others quote them again.
 
     Raises:
         IsolationUnavailableError: If srt cannot run on this machine.
@@ -100,11 +101,11 @@ def isolated_command_wrapper(sandbox: Sandbox) -> Callable[[list[str]], list[str
     config_path = sandbox_config_path(sandbox)
     write_config_file(srt_config, config_path)
 
-    srt_argv = ["srt", "--settings", str(config_path), "--"]
+    srt_argv = ["srt", "--settings", str(config_path), "-c"]
     # CLAUDE_CODE_TMPDIR is what Claude Code reads; TMPDIR covers the rest.
     env_argv = ["env", f"TMPDIR={scratch}", f"CLAUDE_CODE_TMPDIR={scratch}"]
 
     def wrap(argv: list[str]) -> list[str]:
-        return [*srt_argv, *(shlex.quote(arg) for arg in [*env_argv, *argv])]
+        return [*srt_argv, shlex.join([*env_argv, *argv])]
 
     return wrap
