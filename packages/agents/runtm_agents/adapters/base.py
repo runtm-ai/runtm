@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -67,7 +67,7 @@ class AgentAdapter(ABC):
         *,
         continue_session: str | None = None,
         stream: bool = True,
-        command_prefix: list[str] | None = None,
+        command_wrapper: Callable[[list[str]], list[str]] | None = None,
     ) -> AsyncIterator[AgentOutput]:
         """Send prompt to agent and stream output.
 
@@ -76,8 +76,8 @@ class AgentAdapter(ABC):
             workspace: Working directory for the agent
             continue_session: Session ID to continue (optional)
             stream: Whether to stream output
-            command_prefix: argv placed before the agent command, used to run
-                it under OS isolation (e.g. ``["srt", "--settings", p, "--"]``)
+            command_wrapper: turns the agent's argv into the argv that is
+                actually executed, used to run it under OS isolation
 
         Yields:
             AgentOutput events as they occur

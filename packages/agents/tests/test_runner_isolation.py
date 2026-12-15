@@ -3,7 +3,9 @@ command must run under OS isolation or not at all."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import shlex
 from pathlib import Path
 from unittest.mock import patch
 
@@ -50,11 +52,44 @@ async def test_agent_runs_under_srt_with_the_sandbox_config(tmp_path: Path, monk
 
     assert [o.type for o in outputs] == ["text"]
     config_path = tmp_path / "sbx_test" / "sandbox-config.json"
-    assert adapter.calls[0]["command_prefix"] == ["srt", "--settings", str(config_path), "--"]
+    wrap = adapter.calls[0]["command_wrapper"]
+    scratch = tmp_path / "sbx_test" / "agent-tmp"
+    assert wrap(["claude", "-p", "hi"]) == [
+        "srt",
+        "--settings",
+        str(config_path),
+        "--",
+        "env",
+        f"TMPDIR={scratch}",
+        f"CLAUDE_CODE_TMPDIR={scratch}",
+        "claude",
+        "-p",
+        "hi",
+    ]
+    assert scratch.is_dir()
     config = json.loads(config_path.read_text())
-    assert config["filesystem"]["allowWrite"] == ["."]
+    # The workspace, plus the sandbox's own temp directory.
+    assert config["filesystem"]["allowWrite"] == [".", str(scratch)]
     # The config must sit outside the workspace the agent can write to.
     assert Path(sandbox.workspace_path) not in config_path.parents
+
+
+async def test_arguments_are_quoted_for_the_shell_srt_runs(tmp_path: Path, monkeypatch) -> None:
+    """srt joins its arguments with spaces and runs the result in a shell."""
+    monkeypatch.delenv("RUNTM_ALLOW_UNSANDBOXED", raising=False)
+    adapter = RecordingAdapter()
+    with patch("runtm_sandbox.isolation.srt_available", return_value=True):
+        await collect(make_sandbox(tmp_path), adapter)
+
+    prompt = "build it; rm -rf ~ && echo $HOME 'x'"
+    wrapped = adapter.calls[0]["command_wrapper"](["claude", "-p", prompt])
+    assert wrapped[:4] == [
+        "srt",
+        "--settings",
+        str(tmp_path / "sbx_test" / "sandbox-config.json"),
+        "--",
+    ]
+    assert shlex.split(" ".join(wrapped[4:]))[3:] == ["claude", "-p", prompt]
 
 
 async def test_refuses_to_run_without_isolation(tmp_path: Path, monkeypatch) -> None:
@@ -87,7 +122,7 @@ async def test_explicit_opt_out_runs_unsandboxed(tmp_path: Path, monkeypatch) ->
     with patch("runtm_sandbox.isolation.srt_available", return_value=False):
         outputs = await collect(make_sandbox(tmp_path), adapter)
     assert [o.type for o in outputs] == ["text"]
-    assert adapter.calls[0]["command_prefix"] is None
+    assert adapter.calls[0]["command_wrapper"] is None
 
 
 async def test_opt_out_does_not_weaken_a_working_sandbox(tmp_path: Path, monkeypatch) -> None:
@@ -95,7 +130,7 @@ async def test_opt_out_does_not_weaken_a_working_sandbox(tmp_path: Path, monkeyp
     adapter = RecordingAdapter()
     with patch("runtm_sandbox.isolation.srt_available", return_value=True):
         await collect(make_sandbox(tmp_path), adapter)
-    assert adapter.calls[0]["command_prefix"][0] == "srt"
+    assert adapter.calls[0]["command_wrapper"](["claude"])[0] == "srt"
 
 
 async def test_missing_workspace_still_reports_the_original_error(tmp_path: Path) -> None:
@@ -107,18 +142,33 @@ async def test_missing_workspace_still_reports_the_original_error(tmp_path: Path
     assert "Workspace does not exist" in outputs[0].content
 
 
+class FakeStream:
+    """Stands in for an asyncio StreamReader: async-iterable lines, then EOF."""
+
+    def __init__(self, lines: list[bytes] | None = None) -> None:
+        self._lines = list(lines or [])
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self) -> bytes:
+        if not self._lines:
+            raise StopAsyncIteration
+        return self._lines.pop(0)
+
+    async def read(self) -> bytes:
+        return b""
+
+
+RESULT_LINE = json.dumps({"type": "result", "session_id": "sess_fake", "cost_usd": 0}).encode()
+
+
 class FakeProcess:
     returncode = 0
 
-    class _Stream:
-        async def readline(self) -> bytes:
-            return b""
-
-        async def read(self) -> bytes:
-            return b""
-
-    stdout = _Stream()
-    stderr = _Stream()
+    def __init__(self) -> None:
+        self.stdout = FakeStream([RESULT_LINE + b"\n"])
+        self.stderr = FakeStream()
 
     async def wait(self) -> int:
         return 0
@@ -132,17 +182,24 @@ async def run_adapter(tmp_path: Path, **kwargs) -> tuple:
         captured["kwargs"] = popen_kwargs
         return FakeProcess()
 
+    adapter = ClaudeCodeAdapter()
     with patch("asyncio.create_subprocess_exec", fake_exec):
-        async for _ in ClaudeCodeAdapter().prompt("hi", tmp_path, **kwargs):
-            pass
+        outputs = [event async for event in adapter.prompt("hi", tmp_path, **kwargs)]
+    assert not [event for event in outputs if event.type == "error"]
+    assert [event.type for event in outputs] == ["result"]
+    assert adapter.get_result().success
+    assert adapter.get_result().session_id == "sess_fake"
     return captured["cmd"], captured["kwargs"]
 
 
 async def test_adapter_puts_the_prefix_before_claude(tmp_path: Path) -> None:
-    cmd, kwargs = await run_adapter(tmp_path, command_prefix=["srt", "--settings", "/c.json", "--"])
+    cmd, kwargs = await run_adapter(
+        tmp_path, command_wrapper=lambda argv: ["srt", "--settings", "/c.json", "--", *argv]
+    )
     assert cmd[:5] == ["srt", "--settings", "/c.json", "--", "claude"]
     assert "--dangerously-skip-permissions" in cmd
     assert kwargs["cwd"] == tmp_path
+    assert kwargs["stdin"] == asyncio.subprocess.DEVNULL
 
 
 async def test_adapter_without_prefix_is_unchanged(tmp_path: Path) -> None:

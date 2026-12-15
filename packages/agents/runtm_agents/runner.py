@@ -5,7 +5,7 @@ Provides functions to run agent prompts within sandbox isolation.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,7 +13,7 @@ import structlog
 from runtm_sandbox.isolation import (
     ALLOW_UNSANDBOXED_ENV,
     IsolationUnavailableError,
-    isolated_command_prefix,
+    isolated_command_wrapper,
     unsandboxed_allowed,
 )
 
@@ -107,9 +107,9 @@ async def run_prompt_in_sandbox(
     # Autopilot runs the agent with its own permission prompts switched off, so
     # OS isolation is the only thing between it and the host. Refuse to run
     # without it unless the user explicitly opted out.
-    command_prefix: list[str] | None = None
+    command_wrapper: Callable[[list[str]], list[str]] | None = None
     try:
-        command_prefix = isolated_command_prefix(sandbox)
+        command_wrapper = isolated_command_wrapper(sandbox)
     except IsolationUnavailableError as e:
         if not unsandboxed_allowed():
             yield AgentOutput(
@@ -134,7 +134,7 @@ async def run_prompt_in_sandbox(
         workspace=workspace,
         continue_session=continue_session,
         stream=stream,
-        command_prefix=command_prefix,
+        command_wrapper=command_wrapper,
     ):
         yield output
 

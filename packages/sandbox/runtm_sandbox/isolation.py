@@ -8,8 +8,10 @@ command prefix in one place means the two paths cannot drift apart.
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import structlog
@@ -63,9 +65,23 @@ def sandbox_config_path(sandbox: Sandbox) -> Path:
     return Path(sandbox.workspace_path).parent / "sandbox-config.json"
 
 
-def isolated_command_prefix(sandbox: Sandbox) -> list[str]:
-    """Write the sandbox's srt config and return the argv prefix that runs a
-    command under it: ``prefix + ["claude", ...]``.
+def sandbox_scratch_path(sandbox: Sandbox) -> Path:
+    """A per-sandbox temp directory, beside the workspace.
+
+    Agent CLIs keep working files (shell snapshots, sockets) in a temp
+    directory. The shared system one is outside what the sandbox may write, so
+    without a place of its own the agent starts but its tools fail.
+    """
+    return Path(sandbox.workspace_path).parent / "agent-tmp"
+
+
+def isolated_command_wrapper(sandbox: Sandbox) -> Callable[[list[str]], list[str]]:
+    """Write the sandbox's srt config and return a function that turns an argv
+    into the argv that runs it under that config.
+
+    srt joins its command arguments with spaces and hands the result to a
+    shell, so each argument is shell-quoted here. Without that, an argument
+    containing spaces is split and one containing ``$`` or ``;`` is evaluated.
 
     Raises:
         IsolationUnavailableError: If srt cannot run on this machine.
@@ -76,6 +92,19 @@ def isolated_command_prefix(sandbox: Sandbox) -> list[str]:
             "must both be installed."
         )
 
+    scratch = sandbox_scratch_path(sandbox)
+    scratch.mkdir(parents=True, exist_ok=True)
+
+    srt_config = generate_srt_config(sandbox.config)
+    srt_config["filesystem"]["allowWrite"].append(str(scratch))
     config_path = sandbox_config_path(sandbox)
-    write_config_file(generate_srt_config(sandbox.config), config_path)
-    return ["srt", "--settings", str(config_path), "--"]
+    write_config_file(srt_config, config_path)
+
+    srt_argv = ["srt", "--settings", str(config_path), "--"]
+    # CLAUDE_CODE_TMPDIR is what Claude Code reads; TMPDIR covers the rest.
+    env_argv = ["env", f"TMPDIR={scratch}", f"CLAUDE_CODE_TMPDIR={scratch}"]
+
+    def wrap(argv: list[str]) -> list[str]:
+        return [*srt_argv, *(shlex.quote(arg) for arg in [*env_argv, *argv])]
+
+    return wrap
