@@ -1383,26 +1383,15 @@ async def get_deployment_logs(
     #   - Multiple terms (OR): "error,warning,failed"
     #   - Regex patterns: "error.*database" or "HTTP/1.1\" [45]\d\d"
     if search:
-        import re
+        from runtm_api.services.log_search import LogSearchError, filter_entries
 
-        # Check if it looks like a regex (contains regex metacharacters)
-        regex_chars = set(r".*+?^${}[]|()\\")
-        is_regex = any(c in search for c in regex_chars)
-
-        if is_regex:
-            try:
-                pattern = re.compile(search, re.IGNORECASE)
-                log_entries = [log for log in log_entries if pattern.search(log.content)]
-            except re.error:
-                # Invalid regex, fall back to literal search
-                search_lower = search.lower()
-                log_entries = [log for log in log_entries if search_lower in log.content.lower()]
-        else:
-            # Multiple terms separated by comma = OR logic
-            terms = [t.strip().lower() for t in search.split(",")]
-            log_entries = [
-                log for log in log_entries if any(term in log.content.lower() for term in terms)
-            ]
+        try:
+            log_entries = filter_entries(log_entries, search, lambda log: log.content)
+        except LogSearchError as e:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"error": f"Invalid search: {e}", "code": "invalid_search"},
+            ) from e
 
     return LogsResponse(
         deployment_id=deployment_id,
