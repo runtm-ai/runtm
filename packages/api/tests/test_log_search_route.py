@@ -109,3 +109,13 @@ def test_backtracking_pattern_is_a_400_not_a_hang(get_logs) -> None:
     assert response.status_code == 400, response.text
     assert response.json()["detail"]["code"] == "invalid_search"
     assert elapsed < 5
+
+
+@pytest.mark.skipif(not log_search.HAS_REGEX_ENGINE, reason="regex package not installed")
+@pytest.mark.parametrize("search", ["a{100000000}", "(a{50}){50}", "(?=a)b"])
+def test_pattern_the_api_will_not_compile_is_a_400(get_logs, search: str) -> None:
+    started = time.monotonic()
+    response = get_logs(search)
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"]["code"] == "invalid_search"
+    assert time.monotonic() - started < 2

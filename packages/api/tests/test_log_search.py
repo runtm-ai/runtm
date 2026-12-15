@@ -98,3 +98,100 @@ class TestLimits:
         started = time.monotonic()
         assert run(["a" * 64 + "!", "x (a+)+$ y"], "(a+)+$") == ["x (a+)+$ y"]
         assert time.monotonic() - started < 1
+
+
+class TestPatternBound:
+    """Compiling is bounded before the engine sees the pattern, so these hold
+    with or without the regex package."""
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "a{100000000}",  # short text, enormous pattern
+            "a{1001}",
+            "(a{50}){50}",
+            "((a{10}){10}){11}",
+            "(?:ab|cd){600}",
+            "a{1,99999}",
+            "[a-z]{20}" * 60,
+        ],
+    )
+    def test_oversized_patterns_are_refused_quickly(self, pattern: str) -> None:
+        started = time.monotonic()
+        with pytest.raises(LogSearchError, match="too many times"):
+            log_search.bounded_pattern(pattern)
+        assert time.monotonic() - started < 0.5
+
+    @pytest.mark.skipif(not log_search.HAS_REGEX_ENGINE, reason="regex package not installed")
+    def test_counted_repeat_through_filter_entries_is_a_search_error(self) -> None:
+        started = time.monotonic()
+        with pytest.raises(LogSearchError):
+            run(["a"], "a{100000000}", budget_seconds=0.01)
+        assert time.monotonic() - started < 0.5
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "a{1000}",
+            r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}",
+            r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}",
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+            "(?:GET|POST) /api/v[0-9]+/.*",
+            "a{5,}",
+            "^(Starting|Warning)",
+            r"[^\]]+\]",
+        ],
+    )
+    def test_ordinary_patterns_pass_unchanged(self, pattern: str) -> None:
+        assert log_search.bounded_pattern(pattern) == pattern
+
+    @pytest.mark.parametrize(
+        "pattern",
+        [
+            "(?=a)b",
+            "(?!a)b",
+            "(?<=a)b",
+            "(?P<x>a)",
+            "(?i)a",
+            r"(a)\1",
+            r"\p{L}",
+            r"\x41",
+            r"[\p{L}]",
+        ],
+    )
+    def test_syntax_outside_the_subset_is_refused(self, pattern: str) -> None:
+        with pytest.raises(LogSearchError, match="unsupported syntax"):
+            log_search.bounded_pattern(pattern)
+
+    def test_deep_nesting_is_refused(self) -> None:
+        depth = log_search.MAX_GROUP_DEPTH + 1
+        with pytest.raises(LogSearchError, match="too deeply"):
+            log_search.bounded_pattern("(" * depth + "a" + ")" * depth)
+
+    def test_a_brace_that_is_not_a_repeat_is_literal_text(self) -> None:
+        assert log_search.bounded_pattern('{"level":"error"}') == '\\{"level":"error"}'
+        assert log_search.bounded_pattern("error{e<=1}") == "error\\{e<=1}"
+        assert log_search.bounded_pattern("{,}") == "\\{,}"
+
+    def test_malformed_patterns_are_left_for_the_engine(self) -> None:
+        for pattern in ["(b", "a)", "[abc", "a\\"]:
+            assert log_search.bounded_pattern(pattern) == pattern
+
+
+@pytest.mark.skipif(not log_search.HAS_REGEX_ENGINE, reason="regex package not installed")
+class TestBoundedPatternsStillMatch:
+    def test_json_log_line_is_found_by_its_literal_text(self) -> None:
+        lines = ['{"level":"error","msg":"boom"}', '{"level":"info","msg":"ok"}']
+        assert run(lines, '{"level":"error"') == [lines[0]]
+
+    def test_brace_extension_syntax_is_not_interpreted(self) -> None:
+        assert run(["errox", "error{e<=1}"], "error{e<=1}") == ["error{e<=1}"]
+
+    def test_counted_repeats_match(self) -> None:
+        lines = ["at 2026-01-02 03:04:05 up", "no date here"]
+        assert run(lines, r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}") == [lines[0]]
+
+    def test_largest_accepted_pattern_compiles_fast(self) -> None:
+        started = time.monotonic()
+        assert run(["a" * 1000], "a{1000}") == ["a" * 1000]
+        assert time.monotonic() - started < 1
