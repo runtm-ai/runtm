@@ -604,7 +604,7 @@ async def create_deployment(
         src_hash = str(src_hash_value)
     # Check idempotency first
     if idempotency_key:
-        idempotency_service = IdempotencyService(db)
+        idempotency_service = IdempotencyService(db, auth.tenant_id)
         existing = idempotency_service.get_existing_deployment(idempotency_key)
         if existing:
             return DeploymentResponse.from_db(existing)
@@ -854,7 +854,7 @@ async def create_deployment(
 
         # Store idempotency key if provided
         if idempotency_key:
-            idempotency_service = IdempotencyService(db)
+            idempotency_service = IdempotencyService(db, auth.tenant_id)
             idempotency_service.store_key(idempotency_key, deployment.id)
 
         db.commit()
