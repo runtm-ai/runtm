@@ -41,7 +41,8 @@ MAX_SEARCH_LENGTH = 256
 REGEX_BUDGET_SECONDS = 1.0
 
 # Upper bound on a pattern's size once counted repeats are expanded: the sum
-# of its items, each multiplied by the repeats around it. Compiling at this
+# of its items (each character, class, group and alternation counts one), each
+# multiplied by the repeats around it. Compiling at this
 # size takes a few milliseconds and a few megabytes.
 MAX_PATTERN_SIZE = 1000
 
@@ -138,7 +139,9 @@ def bounded_pattern(pattern: str) -> str:
             stack.append(size)
             if len(stack) > MAX_GROUP_DEPTH:
                 raise LogSearchError("search pattern nests groups too deeply")
-            size = 0
+            # A group costs something even when empty: the engine emits
+            # operations for the group itself, and repeats them.
+            size = 1
             last = 0
 
         elif char == ")":
@@ -171,6 +174,7 @@ def bounded_pattern(pattern: str) -> str:
         elif char == "|":
             i += 1
             last = 0
+            size += 1
 
         elif char in "*+?":
             i += 1

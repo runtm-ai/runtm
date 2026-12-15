@@ -113,6 +113,13 @@ class TestPatternBound:
             "((a{10}){10}){11}",
             "(?:ab|cd){600}",
             "a{1,99999}",
+            # Groups and alternations count even when they are empty.
+            "(){9999}",
+            "((){9999}){9999}",
+            "(?:){9999}",
+            "(|){9999}",
+            "(?:|||){400}",
+            "(()()){400}",
             "[a-z]{20}" * 60,
         ],
     )
