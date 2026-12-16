@@ -147,6 +147,35 @@ health_path: health
         with pytest.raises(ValueError, match="start with /"):
             Manifest.from_yaml(yaml_content)
 
+    @pytest.mark.parametrize("path", ["/", "/healthz", "/api/v1/health", "/_status/live-1.0~"])
+    def test_health_path_accepts_plain_paths(self, path: str) -> None:
+        """Letters, numbers and ._~/- are allowed in health_path."""
+        manifest = Manifest(
+            name="my-service", template="backend-service", runtime="python", health_path=path
+        )
+        assert manifest.health_path == path
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/health check",
+            '/health"',
+            "/health\n",
+            "/health\nextra",
+            "/health?ready=1",
+            "/health#x",
+            "/health\\x",
+            "/héalth",
+            "/" + "a" * 256,
+        ],
+    )
+    def test_health_path_rejects_other_characters(self, path: str) -> None:
+        """Quotes, whitespace, newlines, query strings and non-ASCII are rejected."""
+        with pytest.raises(ValueError, match="health_path may contain only"):
+            Manifest(
+                name="my-service", template="backend-service", runtime="python", health_path=path
+            )
+
 
 class TestSecretsRejection:
     """Tests for V0 secrets/env rejection - unknown fields are rejected."""
