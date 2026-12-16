@@ -74,6 +74,35 @@ class TestVolumeMount:
         with pytest.raises(ValidationError):
             VolumeMount(path="/")
 
+    @pytest.mark.parametrize("path", ["/data", "/app/storage", "/var/lib/my_app-1.0/~cache"])
+    def test_volume_path_accepts_plain_paths(self, path):
+        """Letters, numbers and ._~/- are allowed in a volume path."""
+        assert VolumeMount(path=path).path == path
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "/data dir",
+            '/data"',
+            "/data\n",
+            "/data\nextra",
+            "/data#x",
+            "/data\\x",
+            "/dät",
+            "/" + "a" * 256,
+        ],
+    )
+    def test_volume_path_rejects_other_characters(self, path):
+        """Quotes, whitespace, newlines and non-ASCII are rejected."""
+        with pytest.raises(ValidationError):
+            VolumeMount(path=path)
+
+    @pytest.mark.parametrize("name", ["dätä", "data\n", "da.ta", 'da"ta'])
+    def test_volume_name_rejects_non_ascii_and_punctuation(self, name):
+        """Volume name is ASCII letters, numbers, underscores and hyphens only."""
+        with pytest.raises(ValidationError):
+            VolumeMount(name=name)
+
     def test_volume_size_bounds(self):
         """Volume size must be between 1 and 100 GB."""
         with pytest.raises(ValidationError):
