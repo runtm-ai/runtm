@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 
-// Baseline security headers applied to every response. The Content-Security-Policy
+// Baseline security headers for frontend pages. Proxied API responses retain
+// their upstream headers. The Content-Security-Policy
 // carries real directives (default-src, object-src, base-uri, form-action) instead
 // of a permissive stub, so it counts as a hardened policy rather than a "weak CSP".
 // `frame-ancestors *` is kept intentionally so the app remains embeddable in the
