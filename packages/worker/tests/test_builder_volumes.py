@@ -5,8 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+from runtm_shared.errors import BuildError
 from runtm_shared.types import VolumeConfig
-from runtm_worker.builder.docker import DockerBuilder
+from runtm_worker.builder.docker import DockerBuilder, validate_fly_toml_inputs
 
 
 class TestFlyTomlVolumeGeneration:
@@ -202,3 +205,82 @@ class TestBuildAndPushVolumes:
 
         mock_remote.assert_called_once()
         assert mock_remote.call_args[1]["volumes"] == vols
+
+
+class TestFlyTomlInputValidation:
+    """build_remote only writes allowlisted values into fly.toml."""
+
+    def test_accepts_plain_values(self) -> None:
+        validate_fly_toml_inputs(
+            "runtm-abc123", 8080, "/api/v1/health", [VolumeConfig(name="data", path="/data")]
+        )
+
+    @pytest.mark.parametrize(
+        ("app_name", "port", "health_path", "volumes"),
+        [
+            ("runtm-abc123", 8080, '/health"', None),
+            ("runtm-abc123", 8080, "/health\n", None),
+            ("runtm-abc123", 8080, "/health\nextra", None),
+            ("runtm-abc123", 8080, "health", None),
+            ("runtm-abc123", 8080, "/health", [VolumeConfig(name="da ta", path="/data")]),
+            ("runtm-abc123", 8080, "/health", [VolumeConfig(name="data", path='/data"')]),
+            ("runtm-abc123", 8080, "/health", [VolumeConfig(name="data", path="/da\nta")]),
+            ("Runtm_App", 8080, "/health", None),
+            ("runtm-abc123", 0, "/health", None),
+            ("runtm-abc123", "8080", "/health", None),
+        ],
+    )
+    def test_rejects_values_outside_allowlist(self, app_name, port, health_path, volumes) -> None:
+        with pytest.raises(BuildError, match="is not allowed"):
+            validate_fly_toml_inputs(app_name, port, health_path, volumes)
+
+    def test_build_remote_refuses_before_writing_fly_toml(self, tmp_path: Path) -> None:
+        context = tmp_path / "context"
+        context.mkdir()
+        (context / "Dockerfile").write_text("FROM alpine")
+        builder = DockerBuilder(use_remote_builder=True)
+
+        with patch("runtm_worker.builder.docker.run_with_graceful_timeout") as mock_run:
+            with pytest.raises(BuildError, match="health_path is not allowed"):
+                builder.build_remote(
+                    context_path=context,
+                    app_name="test-app",
+                    deployment_id="dep_abc123test",
+                    fly_api_token="test-token",
+                    health_check_path='/health"',
+                )
+
+        assert not (context / "fly.toml").exists()
+        mock_run.assert_not_called()
+
+    def test_generated_fly_toml_parses_with_expected_values(self, tmp_path: Path) -> None:
+        context = tmp_path / "context"
+        context.mkdir()
+        (context / "Dockerfile").write_text("FROM alpine")
+        builder = DockerBuilder(use_remote_builder=True)
+
+        with patch("runtm_worker.builder.docker.run_with_graceful_timeout") as mock_run:
+            mock_run.return_value = MagicMock(returncode=0, stdout="ok", stderr="")
+            with patch.object(builder, "_ensure_fly_volumes"):
+                builder.build_remote(
+                    context_path=context,
+                    app_name="test-app",
+                    deployment_id="dep_abc123test",
+                    fly_api_token="test-token",
+                    health_check_path="/api/v1/health",
+                    volumes=[VolumeConfig(name="data", path="/app/data")],
+                )
+
+        tomllib = pytest.importorskip("tomllib")  # stdlib from Python 3.11
+        parsed = tomllib.loads((context / "fly.toml").read_text())
+        assert parsed["app"] == "test-app"
+        assert parsed["http_service"]["checks"] == [
+            {
+                "grace_period": "120s",
+                "interval": "30s",
+                "method": "GET",
+                "path": "/api/v1/health",
+                "timeout": "20s",
+            }
+        ]
+        assert parsed["mounts"] == [{"source": "data", "destination": "/app/data"}]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,23 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from runtm_shared.types import MachineTier
+
+# Allowlists for manifest values that end up in generated deploy config.
+# \Z, not $: $ also matches just before a trailing newline.
+MANIFEST_PATH_RE = re.compile(r"^/[A-Za-z0-9._~/-]{0,255}\Z")
+VOLUME_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,30}\Z")
+
+_PATH_RULE = "may contain only letters, numbers and ._~/- and must be 256 characters or less"
+
+
+def is_valid_manifest_path(value: object) -> bool:
+    """True for an absolute path made only of letters, numbers and ._~/-"""
+    return isinstance(value, str) and MANIFEST_PATH_RE.match(value) is not None
+
+
+def is_valid_volume_name(value: object) -> bool:
+    """True for 1-30 ASCII letters, numbers, underscores or hyphens."""
+    return isinstance(value, str) and VOLUME_NAME_RE.match(value) is not None
 
 
 class EnvVarType(str, Enum):
@@ -174,10 +192,10 @@ class VolumeMount(BaseModel):
         """Validate volume name format."""
         if not v:
             raise ValueError("volume name cannot be empty")
-        if not v.replace("_", "").replace("-", "").isalnum():
-            raise ValueError("volume name must be alphanumeric with underscores/hyphens")
         if len(v) > 30:
             raise ValueError("volume name must be 30 characters or less")
+        if not is_valid_volume_name(v):
+            raise ValueError("volume name must be alphanumeric with underscores/hyphens")
         return v.lower()
 
     @field_validator("path")
@@ -188,6 +206,8 @@ class VolumeMount(BaseModel):
             raise ValueError("volume path must be absolute (start with /)")
         if v == "/":
             raise ValueError("volume path cannot be root")
+        if not is_valid_manifest_path(v):
+            raise ValueError(f"volume path {_PATH_RULE}")
         return v
 
 
@@ -280,6 +300,8 @@ class Manifest(BaseModel):
         """Validate health path format."""
         if not v.startswith("/"):
             raise ValueError("health_path must start with /")
+        if not is_valid_manifest_path(v):
+            raise ValueError(f"health_path {_PATH_RULE}")
         return v
 
     @field_validator("tier")
