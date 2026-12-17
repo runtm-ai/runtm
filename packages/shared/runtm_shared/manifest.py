@@ -269,7 +269,7 @@ class Manifest(BaseModel):
         if len(v) > 63:
             raise ValueError("name must be 63 characters or less")
         # Must be lowercase alphanumeric with hyphens
-        if not all(c.isalnum() or c == "-" for c in v):
+        if not all((c.isascii() and c.isalnum()) or c == "-" for c in v):
             raise ValueError("name must contain only lowercase letters, numbers, and hyphens")
         if not v[0].isalnum():
             raise ValueError("name must start with a letter or number")
