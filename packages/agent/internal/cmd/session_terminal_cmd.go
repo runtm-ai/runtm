@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
@@ -104,12 +103,7 @@ func dialTerminal(ctx context.Context, c *client.Client, creds *auth.Credentials
 	if err != nil {
 		return nil, err
 	}
-	h := http.Header{}
-	h.Set("Authorization", "Bearer "+creds.APIKey)
-	if creds.OrganizationID != "" {
-		h.Set("X-Organization-Id", creds.OrganizationID)
-	}
-	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: h})
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: c.APIHeaders()})
 	if err != nil {
 		return nil, fmt.Errorf("terminal websocket dial failed: %w", err)
 	}

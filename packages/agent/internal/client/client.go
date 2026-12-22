@@ -39,6 +39,18 @@ func New(creds *auth.Credentials) *Client {
 	}
 }
 
+// APIHeaders returns fresh headers for authenticated Cloud API requests and
+// WebSocket handshakes. The client marker identifies the CLI, not who invoked it.
+func (c *Client) APIHeaders() http.Header {
+	h := make(http.Header)
+	h.Set("Authorization", "Bearer "+c.creds.APIKey)
+	h.Set("X-Runtm-Client", "runtm-api")
+	if c.creds.OrganizationID != "" {
+		h.Set("X-Organization-Id", c.creds.OrganizationID)
+	}
+	return h
+}
+
 // APIError is returned for any non-2xx response.
 type APIError struct {
 	Status int
@@ -258,13 +270,10 @@ func (c *Client) newRequest(method, path string, query url.Values, body []byte) 
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.creds.APIKey)
+	req.Header = c.APIHeaders()
 	req.Header.Set("Accept", "application/json")
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
-	}
-	if c.creds.OrganizationID != "" {
-		req.Header.Set("X-Organization-Id", c.creds.OrganizationID)
 	}
 	return req, nil
 }

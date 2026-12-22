@@ -21,8 +21,19 @@ func newTestClient(srv *httptest.Server, orgID string) *Client {
 	})
 }
 
+func checkClientMarker(t *testing.T, r *http.Request) {
+	t.Helper()
+	if got := r.Header.Get("X-Runtm-Client"); got != "runtm-api" {
+		t.Errorf("X-Runtm-Client = %q, want runtm-api", got)
+	}
+	if len(r.Header.Values("X-Runtm-Initiator")) != 0 {
+		t.Error("CLI usage does not establish who initiated the request")
+	}
+}
+
 func TestGetSendsBearerAndOrg(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checkClientMarker(t, r)
 		if got := r.Header.Get("Authorization"); got != "Bearer runtm_sk_test" {
 			t.Errorf("Authorization = %q", got)
 		}
@@ -91,6 +102,7 @@ func TestAPIErrorWithNestedDetail(t *testing.T) {
 
 func TestPostJSONSendsBody(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checkClientMarker(t, r)
 		if got := r.Header.Get("Content-Type"); got != "application/json" {
 			t.Errorf("Content-Type = %q", got)
 		}
@@ -128,6 +140,7 @@ data: {"type":"done"}
 
 `
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		checkClientMarker(t, r)
 		if got := r.Header.Get("Accept"); got != "text/event-stream" {
 			t.Errorf("Accept = %q", got)
 		}
