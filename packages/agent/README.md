@@ -89,6 +89,11 @@ an org-scoped key in the dashboard.
 
 API keys are managed in the dashboard at https://app.runtm.com. The same key works for both the pip CLI and this Go CLI.
 
+Authenticated Cloud API requests and terminal WebSocket handshakes include
+`X-Runtm-Client: runtm-api` for usage reporting. Both people and automated
+tools can invoke the CLI. The header is a client hint and cannot establish
+identity or whether someone ran a command manually.
+
 Production traffic goes through `https://app.runtm.com/api/cloud`, which the
 dashboard rewrites to the FastAPI backend's canonical `/api/*` routes. For
 local development, point directly at the backend:

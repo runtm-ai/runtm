@@ -2,10 +2,51 @@ package cmd
 
 import (
 	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
+	"github.com/runtm-ai/runtm/packages/agent/internal/auth"
+	"github.com/runtm-ai/runtm/packages/agent/internal/client"
 )
+
+func TestDialTerminalIdentifiesCLIOnBothRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for header, want := range map[string]string{
+			"Authorization":     "Bearer test-key",
+			"X-Organization-Id": "org_123",
+			"X-Runtm-Client":    "runtm-api",
+		} {
+			if got := r.Header.Get(header); got != want {
+				t.Errorf("%s: %s = %q, want %q", r.URL.Path, header, got, want)
+			}
+		}
+		switch r.URL.Path {
+		case "/sessions/sess-1/ws-token":
+			w.Write([]byte(`{"token":"test-token"}`))
+		case "/sessions/sess-1/terminal":
+			conn, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conn.CloseNow()
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	creds := &auth.Credentials{APIURL: srv.URL, APIKey: "test-key", OrganizationID: "org_123"}
+	conn, err := dialTerminal(t.Context(), client.New(creds), creds, "sess-1", "cli", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.CloseNow()
+}
 
 func TestTerminalWSURL(t *testing.T) {
 	cases := []struct {
