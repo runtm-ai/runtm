@@ -120,6 +120,19 @@ access model; `humans: false` is the hard switch that bars every person,
 admins included. An edge may also require an approval before each delegation. [Trigger a subagent](/cloud-api/patterns/subagents) walks the
 whole flow.
 
+Groups name people, so a post from an app is no person and could not start an
+agent that names anyone. Two exceptions let an app start such an agent, as the
+agent itself:
+
+- **A Slack app you list.** With **Auto-launch on bot channel messages** on, an
+  admin picks the apps under **Apps that may start this agent** on the trigger's
+  Slack settings (up to 20, by Slack app ID such as `A0123ABCD`). Their channel
+  posts start the agent; the groups still apply to people. Turning bot channel
+  messages off clears the list.
+- **Another agent's GitHub App.** When another agent in your organization is in
+  `callable_by.agents` with no approval required, events from its GitHub App
+  bot (a mention, a review request) may start this agent through its GitHub trigger.
+
 The roster itself is visible to every member of the organization; the
 restrictions ride on `can_launch` / `can_edit` rather than hiding rows.
 

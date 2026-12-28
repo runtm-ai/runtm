@@ -6,7 +6,7 @@ description: "Get a presigned URL for uploading a skill file directly to storage
 
 Mints a short-lived presigned PUT URL for uploading a file to a draft directive's content. The client hashes the file locally, calls this endpoint with the digest and size, then PUTs directly to the returned URL. Large payloads never traverse the backend.
 
-**Required scope:** `context:write`
+**Required scope:** `context:write`, or `skills:write` for a skill. With `skills:write` on a roster agent's own key, the same rules as [Update Skill](/cloud-api/context/skills/patch) apply.
 
 ## Path Parameters
 

@@ -17,7 +17,7 @@ Anthropic and OpenAI keys use their own endpoints: see [Anthropic keys](/cloud-a
 </ParamField>
 
 <ParamField path="provider" type="string" required>
-  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot` (Kimi K3 for OpenCode), `glm-bedrock` (GLM 5.3 on Amazon Bedrock), `kimi-bedrock` (Kimi K3 on Amazon Bedrock).
+  One of: `cursor`, `devin`, `gemini`, `copilot`, `cline`, `moonshot` (Kimi K3 for OpenCode), `glm-bedrock` (GLM 5.3 on Amazon Bedrock), `kimi-bedrock` (Kimi K3 on Amazon Bedrock), `deepseek-bedrock` (DeepSeek V3.2 on Amazon Bedrock).
 </ParamField>
 
 <ParamField header="Authorization" type="string" required>
@@ -37,7 +37,7 @@ Anthropic and OpenAI keys use their own endpoints: see [Anthropic keys](/cloud-a
 </ParamField>
 
 <ParamField body="region" type="string">
-  AWS region, saved with the key. Only for `glm-bedrock` and `kimi-bedrock`.
+  AWS region, saved with the key. Only for `glm-bedrock`, `kimi-bedrock` and `deepseek-bedrock`. DeepSeek V3.2 runs only in Bedrock regions that host it.
 </ParamField>
 
 <ResponseField name="organization_id" type="string">

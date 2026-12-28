@@ -28,7 +28,7 @@ Toolsets: `core` (always on), `agents`, `sessions`, `context`, `guardrails`, `tr
 |---|---|---|
 | `runtm_whoami` | none | The signed-in user, organization, role and scopes. Call it first when a request is refused. |
 | `search` | `query` | Search the Runtime docs and your agents and sessions. Returns ids for `fetch`. |
-| `fetch` | `id` | Read a docs page (path or URL), `agent:<id>` or `session:<id>`. `llms.txt` returns the docs index. |
+| `fetch` | `id`, `offset` | Read a docs page (path or URL), `agent:<id>` or `session:<id>`. `llms.txt` returns the docs index. A long text comes in parts: the result's `page.next_offset` is the `offset` for the next part. |
 | `runtm_api_search` | `query`, `limit` (1 to 25) | Find API operations this sign-in can use. |
 | `runtm_api_describe` | `operation` | An operation's input schema, scopes and docs page. Also takes a CLI command such as `agents create`. |
 | `runtm_api_read` | `operation`, `path`, `query` | Call a read-only operation (GET). |

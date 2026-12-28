@@ -8,7 +8,7 @@ Adds or replaces one of the organization's OpenCode model providers. Runtime wri
 
 There are two kinds:
 
-- **`catalog`**: Google Vertex AI. `provider_id` must be `google-vertex`. One connection serves every model family you pick (`anthropic`, `gemini`, `zai`, `moonshot`). Picking `anthropic` also lets Claude Code run on Vertex.
+- **`catalog`**: Google Vertex AI. `provider_id` must be `google-vertex`. One connection serves every model family you pick (`anthropic`, `gemini`, `zai`, `moonshot`, `deepseek`). Picking `anthropic` also lets Claude Code run on Vertex.
 - **`custom`**: any OpenAI-compatible API, such as your own LLM gateway. `provider_id` must end in `-gw`, so it never collides with a provider OpenCode already knows.
 
 Keys and tokens are encrypted and reach each launch only, never a file the agent can read.
@@ -62,7 +62,7 @@ Keys and tokens are encrypted and reach each launch only, never a file the agent
 </ParamField>
 
 <ParamField body="families" type="string[]">
-  Model families that run on Vertex: `anthropic`, `gemini`, `zai`, `moonshot`. `catalog` only.
+  Model families that run on Vertex: `anthropic`, `gemini`, `zai`, `moonshot`, `deepseek`. `catalog` only. `deepseek` (DeepSeek V4.1 Flash) needs `location` `global`; any other location is a `400`.
 </ParamField>
 
 <ParamField body="service_account" type="string">

@@ -79,7 +79,7 @@ The same API key works for both this CLI and the pip CLI.
 | `runtm-api session launch` | Create + fire a prompt as a background task. Add `--agent-id` to spawn a [subagent](/cloud-api/patterns/subagents). |
 | `runtm-api session list` | List sessions for the API key. |
 | `runtm-api session status <id>` | Get state + `last_prompt` polling fields. |
-| `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. `--effort` sets reasoning effort; `--fast` turns on fast mode (Opus and Fable on the user's own key). |
+| `runtm-api session prompt <id> <text>` | Stream a prompt as SSE → JSON lines. `--effort` sets reasoning effort; `--fast` turns on fast mode (Opus and Fable, not `opus-5-6`, on the user's own key). |
 | `runtm-api session search -q <text>` | Fuzzy-search sessions with filters. `--roster-agent <id>` narrows to one roster agent's runs. `--agent`, `--model`, `--template`, `--source`, `--creator`, `--state` and `--mode` are repeatable. |
 | `runtm-api session exec <id> -- <cmd>` | Run one command in the sandbox. Add `--json` for `{stdout, stderr, exit_code}`. |
 | `runtm-api session connect <id>` | Attach an interactive PTY (needs a TTY on stdin). |

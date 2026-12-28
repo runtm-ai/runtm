@@ -55,6 +55,8 @@ description: Reconstruct a payment timeline and draft an evidence-backed reply. 
 
 There is exactly one live copy of a skill. There is no draft, publish or version history: editing a skill changes what the next build materializes. To freeze a skill so nobody edits it by accident, lock it. A locked skill still builds and still loads; unlocking is available to any org admin.
 
+A roster agent can edit a skill whose owning group includes the agent: its text, files, name and description, not its owning group, labels or `requires`. It cannot create, delete or attach skills. To let an agent keep its own procedure up to date, put the agent in the skill's owning group. See [Update Skill](/cloud-api/context/skills/patch#when-a-roster-agent-edits-a-skill).
+
 Skills attach to one or more templates, to a repository, or to every repo in the org. A session launched from a template loads every skill attached to that template, to any repo in the template, or org-wide.
 
 ## Do it

@@ -6,7 +6,13 @@ description: "Partially update a directive's metadata or content"
 
 Updates one or more fields on a directive. Only provided fields are changed; omitted fields remain untouched.
 
-**Required scope:** `context:write`
+**Required scope:** `context:write`, or `skills:write` for a skill (`skills:write` edits existing skills only).
+
+### When a roster agent edits a skill
+
+Every roster agent's session key carries `skills:write`. With it, an agent can edit a skill only when the skill's owning group includes the agent, checked on every request, so adding the agent to a group or removing it applies to sessions already running. An agent may change `content`, `display_name` and `description`, nothing else. `content` sent without `requires` keeps the skill's current `requires`; sending a different `requires` is refused. Anything else answers `403` with code `AGENT_SKILL_EDIT_FORBIDDEN`: the skill has no owning group, the agent is not in it, the directive is not a skill, or the body changes another field. Edits overwrite the one live copy of the skill.
+
+An agent's session can also read the skills attached to the computer it runs on, to that computer's repos or to all repos, even when their owning group does not include the agent. Reading one does not let it edit it.
 
 ## Path Parameters
 
