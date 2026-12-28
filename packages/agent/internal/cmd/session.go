@@ -10,7 +10,7 @@ import (
 
 // modelChoices mirrors the API's model catalog, which rejects any other Claude
 // Code or Codex model with the current list.
-const modelChoices = "claude-code: sonnet, opus-5, opus, haiku, fable; codex: gpt-6-astra, gpt-5.6-sol, gpt-5.5, gpt-5.4, gpt-5.4-mini"
+const modelChoices = "claude-code: sonnet, opus-5-6, opus-5, opus, haiku, fable; codex: gpt-6-astra, gpt-5.6-sol, gpt-5.5, gpt-5.4, gpt-5.4-mini"
 
 // NewSessionCommand returns the `runtm session` subcommand tree.
 //
@@ -427,7 +427,7 @@ Terminates with an event named "done". For background runs, use
 	cmd.Flags().StringVar(&continueSes, "continue-session", "", "Claude Code session ID to resume")
 	cmd.Flags().BoolVar(&newSession, "new-session", false, "Force a new agent session instead of resuming")
 	cmd.Flags().StringVar(&effort, "effort", "", "Reasoning effort. Claude: low, medium, high, xhigh, max; Codex: none, minimal, low, medium, high, xhigh")
-	cmd.Flags().BoolVar(&fast, "fast", false, "Fast mode (about 2x faster at 2x the price): Opus and Fable models on the user's own API key only")
+	cmd.Flags().BoolVar(&fast, "fast", false, "Fast mode (about 2x faster at 2x the price): Opus and Fable models except opus-5-6, on the user's own API key only")
 	return cmd
 }
 

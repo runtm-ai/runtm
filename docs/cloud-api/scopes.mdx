@@ -17,6 +17,7 @@ Every API key carries a set of **scopes** that determine which endpoints it can 
 | `schedules:write` | Create, edit and delete scheduled agents, without the right to start a session. On a roster agent's own session key: only its follow-ups, and a Proactive agent's check-in |
 | `context:read` | Read instructions, skills, directives |
 | `context:write` | Update instructions, manage skills |
+| `skills:write` | Edit existing skills: their content, files, name and description. Does not create, delete, attach or import them. On a roster agent's own session key: only skills owned by a group the agent is in |
 | `secrets:read` | List secret names (values are never returned) |
 | `secrets:write` | Set and delete secrets |
 | `deployments:read` | View deploy info and limits |
@@ -68,8 +69,9 @@ The same mapping, keyed by `runtm-api` command. Role gates are noted where a sco
 | `template guardrails` writes | `guardrails:write` |
 | `template mcp`, `skills list --template` | `templates:read` |
 | `skills\|mcp list\|get\|attachments`, `skills discover\|facets` | `context:read` |
-| `skills\|mcp create\|update\|delete\|attach\|detach`, `skills import\|resync\|upload-file` | `context:write` |
-| `skills update --md` | `context:read` and `context:write` (it reads the skill to keep its other files) |
+| `skills\|mcp create\|delete\|attach\|detach`, `mcp update`, `skills import\|resync` | `context:write` |
+| `skills update` | `context:write` or `skills:write` |
+| `skills update --md`, `skills upload-file` | `context:read`, and `context:write` or `skills:write` (they read the skill to keep its other files) |
 | `skills\|mcp lock\|unlock` | `context:write` (admin or owner) |
 | `guardrails rules\|hooks\|network` reads | `context:read` |
 | `guardrails rules\|hooks\|network` writes | `context:write` |

@@ -29,6 +29,8 @@ All endpoints are organization-scoped and require the `X-Organization-Id` header
 
 `POST /{agent_id}:run` executes the identical code path the scheduled tick takes: same template resolution, same post target, same orchestrator call. A misconfigured agent fails there, synchronously, with the reason in the response, instead of silently at its scheduled hour.
 
+When a scheduled tick is refused before a session starts, the schedule's owner gets a **Schedule could not run** notification with the reason, once per distinct reason.
+
 It works on **disabled** agents, which makes this the recommended order:
 
 ```bash
@@ -135,6 +137,8 @@ The `next_run_at` field on every response is derived from the cron, so it is the
 
 <ResponseField name="visibility" type="string">
   `private` (the owner) or `team` (every org member) for the sessions each run launches.
+
+  On a [personal agent](/concepts/agent-settings#personal-agent), `team` means one run per person: each time it fires, every person who may launch the agent then gets their own private run, acting as them. Each result goes to that person on the surface the schedule picked: a DM from its Slack app, an email from its inbox to their address, or a one-to-one chat with its Teams bot. A person who can't be reached there still finds the run under **Runs**.
 </ResponseField>
 
 <ResponseField name="slack_integration_id" type="string | null">

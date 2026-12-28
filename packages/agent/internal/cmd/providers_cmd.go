@@ -204,11 +204,11 @@ func orgPrefix(rt *Runtime, what string) (*client.Client, string, error) {
 
 // newOrgProviderKeysCommand builds `providers org`: the org's keys for every
 // provider other than Anthropic and OpenAI (cursor, devin, gemini, copilot,
-// cline, moonshot, glm-bedrock, kimi-bedrock).
+// cline, moonshot, glm-bedrock, kimi-bedrock, deepseek-bedrock).
 func newOrgProviderKeysCommand(rt *Runtime) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "org",
-		Short: "The org's keys for the other harnesses (cursor, devin, gemini, copilot, cline, moonshot, glm-bedrock, kimi-bedrock)",
+		Short: "The org's keys for the other harnesses (cursor, devin, gemini, copilot, cline, moonshot, glm-bedrock, kimi-bedrock, deepseek-bedrock)",
 		Long: `Org-wide provider keys for the harnesses beyond Claude Code and Codex. Members
 read them (masked); org admins set and remove them. With policy 'enforced',
 sessions use the org key before anyone's own.`,
@@ -264,7 +264,7 @@ sessions use the org key before anyone's own.`,
 	}
 	set.Flags().StringVar(&apiKey, "api-key", "", "Provider API key (required for --policy enforced when none is stored)")
 	set.Flags().StringVar(&policy, "policy", "individual", "'individual' (members use their own key) or 'enforced' (the org key first)")
-	set.Flags().StringVar(&region, "region", "", "AWS region, for glm-bedrock and kimi-bedrock")
+	set.Flags().StringVar(&region, "region", "", "AWS region, for glm-bedrock, kimi-bedrock and deepseek-bedrock")
 	del := &cobra.Command{
 		Use:   "delete <provider>",
 		Short: "Remove the org's key for a provider (org admin)",
@@ -369,7 +369,7 @@ func newOpenCodeProviderSet(rt *Runtime) *cobra.Command {
 	cmd.Flags().StringVar(&location, "location", "", "Vertex location: a region, us, eu or global (catalog)")
 	cmd.Flags().StringVar(&serviceAccount, "service-account", "", "Your service account the org's identity mints tokens for (catalog)")
 	cmd.Flags().StringVar(&accessToken, "access-token", "", "A pasted Vertex access token, used until it expires (catalog)")
-	cmd.Flags().StringArrayVar(&families, "family", nil, "Model family that runs on Vertex: anthropic, gemini, zai or moonshot (repeatable; catalog)")
+	cmd.Flags().StringArrayVar(&families, "family", nil, "Model family that runs on Vertex: anthropic, gemini, zai, moonshot or deepseek (deepseek needs --location global) (repeatable; catalog)")
 	cmd.Flags().StringVar(&rawJSON, "json", "", "The whole request body as JSON (overrides the flags; needed for model costs)")
 	return cmd
 }
