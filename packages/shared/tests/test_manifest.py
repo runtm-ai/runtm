@@ -85,6 +85,21 @@ runtime: python
         with pytest.raises(ValueError, match="lowercase letters"):
             Manifest.from_yaml(yaml_content)
 
+    @pytest.mark.parametrize("name", ["café", "bücher", "a²b", "名前", "İ-app"])
+    def test_name_rejects_non_ascii(self, name: str) -> None:
+        """Non-ASCII letters and digits are not lowercase letters or numbers."""
+        with pytest.raises(ValueError, match="lowercase letters"):
+            Manifest(name=name, template="backend-service", runtime="python")
+
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [("My-App1", "my-app1"), ("a", "a"), ("a" * 63, "a" * 63)],
+    )
+    def test_name_accepts_ascii(self, name: str, expected: str) -> None:
+        """ASCII letters, digits and hyphens are accepted and lowercased."""
+        manifest = Manifest(name=name, template="backend-service", runtime="python")
+        assert manifest.name == expected
+
     def test_name_must_start_alphanumeric(self) -> None:
         """Name must start with alphanumeric."""
         yaml_content = """
