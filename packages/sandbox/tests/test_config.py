@@ -21,6 +21,7 @@ class TestGenerateSrtConfig:
 
         assert "filesystem" in srt_config
         assert "network" in srt_config
+        assert srt_config["allowPty"] is True
 
     def test_default_config_allows_current_dir_writes(self) -> None:
         """Should allow writes to current directory by default."""
@@ -143,6 +144,17 @@ class TestConfigSerialization:
         assert loaded["filesystem"]["allowWrite"] == [".", "build/"]
         assert loaded["filesystem"]["denyWrite"] == [".git/"]
         assert loaded["network"]["allowDomains"] == ["example.com"]
+
+    def test_allow_pty_roundtrips_through_json(self) -> None:
+        """allowPty flag should survive JSON serialization."""
+        import json
+
+        from runtm_sandbox.config import generate_srt_config
+
+        srt_config = generate_srt_config(SandboxConfig())
+        loaded = json.loads(json.dumps(srt_config))
+
+        assert loaded["allowPty"] is True
 
 
 class TestConfigWriteToFile:
